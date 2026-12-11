@@ -6,6 +6,8 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
@@ -30,8 +32,8 @@ public final class VendorsPanel extends JPanel {
     public VendorsPanel(DataStore store, Runnable onRefreshApp) {
         this.store = store;
         this.onRefreshApp = onRefreshApp;
-        setLayout(new BorderLayout(10, 10));
-        setBorder(new EmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBorder(new EmptyBorder(14, 16, 14, 16));
         rebuild();
     }
 
@@ -41,24 +43,39 @@ public final class VendorsPanel extends JPanel {
         Strings s = store.strings();
         setBackground(UiTheme.bg(dark));
 
-        JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        topBar.setOpaque(false);
-        JButton addVendorBtn = UiTheme.secondaryButton("+ " + s.t("නව වෙන්ඩර්", "Add Vendor"));
-        addVendorBtn.addActionListener(e -> openVendorDialog(null));
+        // Top action bar
+        JPanel topBar = UiTheme.cardPanel(dark);
+        topBar.setLayout(new BorderLayout(10, 0));
+        JPanel leftActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        leftActions.setOpaque(false);
         JButton stockInBtn = UiTheme.primaryButton("+ " + s.stockIn());
         stockInBtn.addActionListener(e -> chooseStockTypeAndOpenStockIn(null));
-        JButton fruitsBtn = UiTheme.secondaryButton(s.t("පළතුරු ලැයිස්තුව", "Fruit Catalog"));
+        JButton addVendorBtn = UiTheme.accentButton("+ " + s.t("නව වෙන්ඩර්", "Add Vendor"), UiTheme.ACCENT_TEAL);
+        addVendorBtn.addActionListener(e -> openVendorDialog(null));
+        JButton fruitsBtn = UiTheme.secondaryButton(s.t("පළතුරු ලැයිස්තුව", "Fruit Catalog"), dark);
         fruitsBtn.addActionListener(e -> openFruitCatalogDialog());
-        topBar.add(addVendorBtn);
-        topBar.add(stockInBtn);
-        topBar.add(fruitsBtn);
+        leftActions.add(stockInBtn);
+        leftActions.add(addVendorBtn);
+        leftActions.add(fruitsBtn);
+        topBar.add(leftActions, BorderLayout.WEST);
+
+        JLabel statPill = UiTheme.pillBadge(
+                store.vendors.size() + " Vendors  •  " + store.getAvailableBatches().size() + " Active Lots",
+                dark ? new Color(0x23, 0x33, 0x2B) : UiTheme.PRIMARY_SOFT,
+                dark ? new Color(0x86, 0xEF, 0xAC) : UiTheme.PRIMARY);
+        JPanel pillWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 2));
+        pillWrap.setOpaque(false);
+        pillWrap.add(statPill);
+        topBar.add(pillWrap, BorderLayout.EAST);
         add(topBar, BorderLayout.NORTH);
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.setFont(UiTheme.uiFont(Font.BOLD, 13));
-        tabs.addTab(s.navVendors(), buildVendorsTab(dark, s));
-        tabs.addTab(s.stocks(), buildStocksTab(dark, s));
-        tabs.addTab((store.isFreeTier() ? "[Pro] " : "") + s.settlementHistory(),
+        tabs.setBackground(UiTheme.card(dark));
+        tabs.setForeground(UiTheme.text(dark));
+        tabs.addTab("  " + s.navVendors() + "  ", buildVendorsTab(dark, s));
+        tabs.addTab("  " + s.stocks() + "  ", buildStocksTab(dark, s));
+        tabs.addTab("  " + (store.isFreeTier() ? "[Pro] " : "") + s.settlementHistory() + "  ",
                 store.isFreeTier()
                         ? UiTheme.lockedView(store, s.settlementHistory(), onRefreshApp)
                         : buildSettlementHistoryTab(dark, s));
@@ -72,18 +89,31 @@ public final class VendorsPanel extends JPanel {
 
     /** Simplified Vendor list: shows only Vendor Name (Area); click to reveal details/actions. */
     private JPanel buildVendorsTab(boolean dark, Strings s) {
-        JPanel p = new JPanel(new BorderLayout(10, 10));
+        JPanel p = new JPanel(new BorderLayout(12, 12));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
         JTextField searchF = new JTextField(vendorSearch);
-        JButton searchBtn = UiTheme.secondaryButton(s.search());
+        UiTheme.styleField(searchF, dark);
+        searchF.setToolTipText(s.t("වෙන්ඩර් නම, ප්‍රදේශය හෝ දුරකථන අංකය සොයන්න", "Search vendor name, area, or phone"));
+        JButton searchBtn = UiTheme.secondaryButton(s.search(), dark);
         searchBtn.addActionListener(e -> { vendorSearch = searchF.getText(); rebuild(); });
         searchF.addActionListener(e -> { vendorSearch = searchF.getText(); rebuild(); });
-        JPanel sRow = new JPanel(new BorderLayout(6, 0));
+        JButton clearBtn = UiTheme.secondaryButton(s.t("මකන්න", "Clear"), dark);
+        clearBtn.addActionListener(e -> { vendorSearch = ""; rebuild(); });
+
+        JPanel sRow = new JPanel(new BorderLayout(8, 0));
         sRow.setOpaque(false);
+        JLabel sLbl = new JLabel(s.t("සොයන්න:", "Search Vendors:"));
+        sLbl.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        sLbl.setForeground(UiTheme.muted(dark));
+        JPanel sBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        sBtns.setOpaque(false);
+        sBtns.add(searchBtn);
+        if (!vendorSearch.trim().isEmpty()) sBtns.add(clearBtn);
+        sRow.add(sLbl, BorderLayout.WEST);
         sRow.add(searchF, BorderLayout.CENTER);
-        sRow.add(searchBtn, BorderLayout.EAST);
+        sRow.add(sBtns, BorderLayout.EAST);
         p.add(sRow, BorderLayout.NORTH);
 
         List<VendorUnsettledSummary> all = store.getVendorUnsettledSummaries();
@@ -99,12 +129,36 @@ public final class VendorsPanel extends JPanel {
         }
 
         DefaultListModel<String> listModel = new DefaultListModel<>();
-        for (VendorUnsettledSummary sum : filtered) {
+        int preselectIdx = -1;
+        for (int i = 0; i < filtered.size(); i++) {
+            VendorUnsettledSummary sum = filtered.get(i);
             listModel.addElement(sum.vendor.displayNameWithArea());
+            if (selectedVendorId != null && sum.vendor.id == selectedVendorId) preselectIdx = i;
         }
         JList<String> vendorList = new JList<>(listModel);
-        vendorList.setFont(UiTheme.uiFont(Font.BOLD, 14));
-        vendorList.setFixedCellHeight(36);
+        vendorList.setBackground(UiTheme.card(dark));
+        vendorList.setForeground(UiTheme.text(dark));
+        vendorList.setFixedCellHeight(42);
+        vendorList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        vendorList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                JLabel l = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                l.setFont(UiTheme.uiFont(Font.BOLD, 14));
+                l.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, UiTheme.border(dark)),
+                        new EmptyBorder(0, 14, 0, 14)));
+                if (isSelected) {
+                    l.setBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
+                    l.setForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
+                } else {
+                    l.setBackground(index % 2 == 0 ? UiTheme.card(dark) : UiTheme.cardAlt(dark));
+                    l.setForeground(UiTheme.text(dark));
+                }
+                return l;
+            }
+        });
+        if (preselectIdx >= 0) vendorList.setSelectedIndex(preselectIdx);
 
         JPanel detailHolder = new JPanel(new BorderLayout());
         detailHolder.setOpaque(false);
@@ -119,37 +173,77 @@ public final class VendorsPanel extends JPanel {
                 }
             }
             if (chosen == null) {
-                JLabel hint = new JLabel(s.t("විස්තර බැලීමට වෙන්ඩර් නම ක්ලික් කරන්න", "Click a vendor name to view details & actions"));
-                hint.setHorizontalAlignment(SwingConstants.CENTER);
+                JPanel emptyCard = UiTheme.cardPanel(dark);
+                emptyCard.setLayout(new GridBagLayout());
+                JLabel hint = new JLabel(s.t("විස්තර බැලීමට වෙන්ඩර් නම ක්ලික් කරන්න",
+                        "Click a vendor name on the left to view details & actions"));
+                hint.setFont(UiTheme.uiFont(Font.PLAIN, 14));
                 hint.setForeground(UiTheme.muted(dark));
-                detailHolder.add(hint, BorderLayout.CENTER);
+                emptyCard.add(hint);
+                detailHolder.add(emptyCard, BorderLayout.CENTER);
             } else {
                 VendorUnsettledSummary sel = chosen;
-                JPanel card = UiTheme.cardPanel(dark);
+                JPanel card = UiTheme.accentCardPanel(dark,
+                        sel.unsettledPayable > 0.001 ? UiTheme.ACCENT_AMBER : UiTheme.PRIMARY);
                 card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
 
+                JPanel headRow = new JPanel(new BorderLayout(8, 0));
+                headRow.setOpaque(false);
+                headRow.setAlignmentX(Component.LEFT_ALIGNMENT);
                 JLabel nameL = new JLabel(sel.vendor.displayNameWithArea());
-                nameL.setFont(UiTheme.uiFont(Font.BOLD, 18));
+                nameL.setFont(UiTheme.uiFont(Font.BOLD, 20));
                 nameL.setForeground(UiTheme.text(dark));
+                headRow.add(nameL, BorderLayout.WEST);
+
+                JLabel badge = sel.unsettledPayable > 0.001
+                        ? UiTheme.pillBadge("UNSETTLED PAYABLE", new Color(0xFE, 0xF3, 0xC7), new Color(0x92, 0x40, 0x0E))
+                        : UiTheme.pillBadge("SETTLED", dark ? new Color(0x1B, 0x3A, 0x29) : UiTheme.PRIMARY_SOFT, UiTheme.PRIMARY);
+                headRow.add(badge, BorderLayout.EAST);
 
                 JLabel phoneL = new JLabel("Phone: " + (sel.vendor.phone.isEmpty() ? "-" : sel.vendor.phone));
                 phoneL.setFont(UiTheme.uiFont(Font.PLAIN, 13));
                 phoneL.setForeground(UiTheme.muted(dark));
+                phoneL.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-                String stockStr = formatStock(sel.remainingStockKg, sel.remainingStockBoxes);
-                JLabel stockL = new JLabel("Remaining Vendor Stock: " + stockStr);
-                stockL.setFont(UiTheme.uiFont(Font.BOLD, 14));
-                stockL.setForeground(UiTheme.text(dark));
+                // Mini metrics grid
+                JPanel metrics = new JPanel(new GridLayout(1, 2, 10, 0));
+                metrics.setOpaque(false);
+                metrics.setAlignmentX(Component.LEFT_ALIGNMENT);
+                metrics.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
 
-                JLabel payL = new JLabel("Net Unsettled Payable: Rs. " + UiTheme.money(sel.unsettledPayable));
-                payL.setFont(UiTheme.uiFont(Font.BOLD, 16));
-                payL.setForeground(sel.unsettledPayable > 0 ? UiTheme.PRIMARY : UiTheme.muted(dark));
+                JPanel stockBox = UiTheme.cardPanel(dark);
+                stockBox.setLayout(new BoxLayout(stockBox, BoxLayout.Y_AXIS));
+                JLabel sTitle = new JLabel("Remaining Vendor Stock");
+                sTitle.setFont(UiTheme.uiFont(Font.BOLD, 11));
+                sTitle.setForeground(UiTheme.muted(dark));
+                JLabel sVal = new JLabel(formatStock(sel.remainingStockKg, sel.remainingStockBoxes));
+                sVal.setFont(UiTheme.uiFont(Font.BOLD, 16));
+                sVal.setForeground(UiTheme.text(dark));
+                stockBox.add(sTitle);
+                stockBox.add(Box.createVerticalStrut(4));
+                stockBox.add(sVal);
 
-                JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
+                JPanel payBox = UiTheme.cardPanel(dark);
+                payBox.setLayout(new BoxLayout(payBox, BoxLayout.Y_AXIS));
+                JLabel pTitle = new JLabel("Net Unsettled Payable (" + sel.unsettledItemCount + " items)");
+                pTitle.setFont(UiTheme.uiFont(Font.BOLD, 11));
+                pTitle.setForeground(UiTheme.muted(dark));
+                JLabel pVal = new JLabel("Rs. " + UiTheme.money(sel.unsettledPayable));
+                pVal.setFont(UiTheme.uiFont(Font.BOLD, 17));
+                pVal.setForeground(sel.unsettledPayable > 0.001 ? UiTheme.ACCENT_AMBER : UiTheme.PRIMARY);
+                payBox.add(pTitle);
+                payBox.add(Box.createVerticalStrut(4));
+                payBox.add(pVal);
+
+                metrics.add(stockBox);
+                metrics.add(payBox);
+
+                JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
                 btns.setOpaque(false);
-                JButton editBtn = UiTheme.secondaryButton("Edit Vendor");
+                btns.setAlignmentX(Component.LEFT_ALIGNMENT);
+                JButton editBtn = UiTheme.secondaryButton("Edit Vendor", dark);
                 editBtn.addActionListener(e -> openVendorDialog(sel.vendor));
-                JButton inBtn = UiTheme.secondaryButton("+ " + s.stockIn());
+                JButton inBtn = UiTheme.accentButton("+ " + s.stockIn(), UiTheme.ACCENT_TEAL);
                 inBtn.addActionListener(e -> chooseStockTypeAndOpenStockIn(sel.vendor));
                 JButton settleBtn = UiTheme.primaryButton((store.isFreeTier() ? "[Pro] " : "") + s.vendorSettlement());
                 settleBtn.setEnabled(store.isFreeTier() || sel.unsettledItemCount > 0);
@@ -164,14 +258,12 @@ public final class VendorsPanel extends JPanel {
                 btns.add(inBtn);
                 btns.add(settleBtn);
 
-                card.add(nameL);
+                card.add(headRow);
                 card.add(Box.createVerticalStrut(6));
                 card.add(phoneL);
-                card.add(Box.createVerticalStrut(12));
-                card.add(stockL);
-                card.add(Box.createVerticalStrut(6));
-                card.add(payL);
                 card.add(Box.createVerticalStrut(14));
+                card.add(metrics);
+                card.add(Box.createVerticalStrut(16));
                 card.add(btns);
                 detailHolder.add(card, BorderLayout.NORTH);
             }
@@ -190,35 +282,50 @@ public final class VendorsPanel extends JPanel {
         });
         renderDetail.run();
 
-        JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(vendorList), detailHolder);
-        sp.setResizeWeight(0.42);
+        JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                UiTheme.styledScroll(vendorList, dark), detailHolder);
+        sp.setResizeWeight(0.38);
+        sp.setBorder(null);
+        sp.setOpaque(false);
         p.add(sp, BorderLayout.CENTER);
         return p;
     }
 
     private JPanel buildStocksTab(boolean dark, Strings s) {
-        JPanel p = new JPanel(new BorderLayout(8, 8));
+        JPanel p = new JPanel(new BorderLayout(10, 10));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
-        JPanel filterBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        JPanel filterBar = new JPanel(new BorderLayout(8, 0));
         filterBar.setOpaque(false);
-        JButton allB = "all".equals(stockSourceFilter) ? UiTheme.primaryButton("All") : UiTheme.secondaryButton("All");
-        allB.addActionListener(e -> { stockSourceFilter = "all"; rebuild(); });
-        JButton vendB = "vendor".equals(stockSourceFilter) ? UiTheme.primaryButton(s.vendorStock()) : UiTheme.secondaryButton(s.vendorStock());
-        vendB.addActionListener(e -> { stockSourceFilter = "vendor"; rebuild(); });
-        JButton purB = "purchased".equals(stockSourceFilter) ? UiTheme.primaryButton(s.purchasedStock()) : UiTheme.secondaryButton(s.purchasedStock());
-        purB.addActionListener(e -> { stockSourceFilter = "purchased"; rebuild(); });
-        JTextField sField = new JTextField(stockSearch, 18);
-        sField.addActionListener(e -> { stockSearch = sField.getText(); rebuild(); });
-        JButton goBtn = UiTheme.secondaryButton(s.search());
-        goBtn.addActionListener(e -> { stockSearch = sField.getText(); rebuild(); });
 
-        filterBar.add(allB);
-        filterBar.add(vendB);
-        filterBar.add(purB);
-        filterBar.add(sField);
-        filterBar.add(goBtn);
+        JPanel pillBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        pillBtns.setOpaque(false);
+        JButton allB = "all".equals(stockSourceFilter)
+                ? UiTheme.primaryButton("All") : UiTheme.secondaryButton("All", dark);
+        allB.addActionListener(e -> { stockSourceFilter = "all"; rebuild(); });
+        JButton vendB = "vendor".equals(stockSourceFilter)
+                ? UiTheme.accentButton(s.vendorStock(), UiTheme.ACCENT_TEAL) : UiTheme.secondaryButton(s.vendorStock(), dark);
+        vendB.addActionListener(e -> { stockSourceFilter = "vendor"; rebuild(); });
+        JButton purB = "purchased".equals(stockSourceFilter)
+                ? UiTheme.accentButton(s.purchasedStock(), UiTheme.ACCENT_INDIGO) : UiTheme.secondaryButton(s.purchasedStock(), dark);
+        purB.addActionListener(e -> { stockSourceFilter = "purchased"; rebuild(); });
+        pillBtns.add(allB);
+        pillBtns.add(vendB);
+        pillBtns.add(purB);
+
+        JPanel searchBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        searchBox.setOpaque(false);
+        JTextField sField = new JTextField(stockSearch, 18);
+        UiTheme.styleField(sField, dark);
+        sField.addActionListener(e -> { stockSearch = sField.getText(); rebuild(); });
+        JButton goBtn = UiTheme.secondaryButton(s.search(), dark);
+        goBtn.addActionListener(e -> { stockSearch = sField.getText(); rebuild(); });
+        searchBox.add(sField);
+        searchBox.add(goBtn);
+
+        filterBar.add(pillBtns, BorderLayout.WEST);
+        filterBar.add(searchBox, BorderLayout.EAST);
         p.add(filterBar, BorderLayout.NORTH);
 
         List<FruitBatch> list = new ArrayList<>();
@@ -252,35 +359,51 @@ public final class VendorsPanel extends JPanel {
             });
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(26);
-        tbl.setFont(UiTheme.uiFont(Font.PLAIN, 13));
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        UiTheme.styleTable(tbl, dark, 4, 5);
+        tbl.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    int row = tbl.getSelectedRow();
+                    if (row >= 0 && row < list.size()) openStockInDialog(null, list.get(row), list.get(row).stockSource);
+                }
+            }
+        });
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
 
-        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        JPanel foot = new JPanel(new BorderLayout());
         foot.setOpaque(false);
-        JButton editBtn = UiTheme.secondaryButton("Edit Selected Stock");
+        JLabel tip = new JLabel(s.t("තොග සංස්කරණය කිරීමට පේළිය මත දෙවරක් ක්ලික් කරන්න",
+                "Tip: Double-click any stock lot to edit quantity or cost"));
+        tip.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        tip.setForeground(UiTheme.muted(dark));
+        foot.add(tip, BorderLayout.WEST);
+
+        JPanel footBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        footBtns.setOpaque(false);
+        JButton editBtn = UiTheme.secondaryButton("Edit Selected Stock", dark);
         editBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < list.size()) openStockInDialog(null, list.get(row), list.get(row).stockSource);
         });
-        JButton closeBtn = UiTheme.secondaryButton("Close Selected Lot");
+        JButton closeBtn = UiTheme.dangerButton("Close Selected Lot");
         closeBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < list.size()) store.closeBatch(list.get(row).id);
         });
-        foot.add(editBtn);
-        foot.add(closeBtn);
+        footBtns.add(editBtn);
+        footBtns.add(closeBtn);
+        foot.add(footBtns, BorderLayout.EAST);
         p.add(foot, BorderLayout.SOUTH);
         return p;
     }
 
     private JPanel buildSettlementHistoryTab(boolean dark, Strings s) {
-        JPanel p = new JPanel(new BorderLayout(8, 8));
+        JPanel p = new JPanel(new BorderLayout(10, 10));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
         DefaultTableModel tm = new DefaultTableModel(
-                new String[]{"Settlement No", "Vendor", "Date", "Gross (Rs.)", "Commission", "Net Payable (Rs.)"}, 0) {
+                new String[]{"Settlement No", "Vendor", "Date", "Gross (Rs.)", "Commission (Rs.)", "Net Payable (Rs.)"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         for (VendorSettlement st : store.settlements) {
@@ -290,8 +413,20 @@ public final class VendorsPanel extends JPanel {
             });
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(26);
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        UiTheme.styleTable(tbl, dark, 3, 4, 5);
+        tbl.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    int row = tbl.getSelectedRow();
+                    if (row >= 0 && row < store.settlements.size()) {
+                        VendorSettlement st = store.settlements.get(row);
+                        ReceiptPrinter.showPreviewDialog(VendorsPanel.this, store,
+                                ReceiptPrinter.renderSettlementReceipt(st, store.settings, s), st.settlementNo);
+                    }
+                }
+            }
+        });
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         foot.setOpaque(false);
@@ -481,10 +616,13 @@ public final class VendorsPanel extends JPanel {
     }
 
     private void openFruitCatalogDialog() {
+        boolean dark = store.settings.darkMode;
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), "Fruit Catalog", Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(480, 440);
+        dlg.setSize(540, 460);
         dlg.setLocationRelativeTo(this);
-        dlg.setLayout(new BorderLayout(8, 8));
+        JPanel root = new JPanel(new BorderLayout(10, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(12, 12, 12, 12));
 
         DefaultListModel<String> lm = new DefaultListModel<>();
         Runnable refresh = () -> {
@@ -494,11 +632,17 @@ public final class VendorsPanel extends JPanel {
         refresh.run();
         JList<String> list = new JList<>(lm);
         list.setFont(UiTheme.uiFont(Font.PLAIN, 13));
-        dlg.add(new JScrollPane(list), BorderLayout.CENTER);
+        list.setBackground(UiTheme.card(dark));
+        list.setForeground(UiTheme.text(dark));
+        list.setFixedCellHeight(30);
+        root.add(UiTheme.styledScroll(list, dark), BorderLayout.CENTER);
 
-        JPanel addRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JTextField siF = new JTextField(12);
-        JTextField enF = new JTextField(12);
+        JPanel addRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        addRow.setOpaque(false);
+        JTextField siF = new JTextField(11);
+        UiTheme.styleField(siF, dark);
+        JTextField enF = new JTextField(11);
+        UiTheme.styleField(enF, dark);
         JButton addB = UiTheme.primaryButton("+ Add");
         addB.addActionListener(e -> {
             if (siF.getText().trim().isEmpty() && enF.getText().trim().isEmpty()) return;
@@ -506,7 +650,7 @@ public final class VendorsPanel extends JPanel {
             siF.setText(""); enF.setText("");
             refresh.run();
         });
-        JButton delB = UiTheme.secondaryButton("Delete");
+        JButton delB = UiTheme.dangerButton("Delete");
         delB.addActionListener(e -> {
             int idx = list.getSelectedIndex();
             if (idx >= 0 && idx < store.fruits.size()) {
@@ -514,10 +658,13 @@ public final class VendorsPanel extends JPanel {
                 refresh.run();
             }
         });
-        addRow.add(new JLabel("Si:")); addRow.add(siF);
-        addRow.add(new JLabel("En:")); addRow.add(enF);
+        JLabel siL = new JLabel("Si:"); siL.setForeground(UiTheme.text(dark));
+        JLabel enL = new JLabel("En:"); enL.setForeground(UiTheme.text(dark));
+        addRow.add(siL); addRow.add(siF);
+        addRow.add(enL); addRow.add(enF);
         addRow.add(addB); addRow.add(delB);
-        dlg.add(addRow, BorderLayout.SOUTH);
+        root.add(addRow, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
         dlg.setVisible(true);
     }
 

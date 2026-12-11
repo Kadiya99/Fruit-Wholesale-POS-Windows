@@ -8,6 +8,11 @@ import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -20,6 +25,7 @@ import java.util.List;
  * 3. Vendor Statement — simplified vendor list; click a vendor for Brief History + Print
  * 4. Customer Outstanding
  * 5. Purchased History — All Dates / Selected Date toggle + total cost + Print Report
+ * + One-click Excel-ready UTF-8 CSV Export for the active report tab.
  */
 public final class ReportsPanel extends JPanel {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -35,8 +41,8 @@ public final class ReportsPanel extends JPanel {
     public ReportsPanel(DataStore store, Runnable onRefreshApp) {
         this.store = store;
         this.onRefreshApp = onRefreshApp;
-        setLayout(new BorderLayout(10, 10));
-        setBorder(new EmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBorder(new EmptyBorder(14, 16, 14, 16));
         rebuild();
     }
 
@@ -53,38 +59,57 @@ public final class ReportsPanel extends JPanel {
             return;
         }
 
-        // Top Date Navigation + Print Report Bar
-        JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        topBar.setOpaque(false);
-        JButton prevBtn = UiTheme.secondaryButton("< Prev");
+        // Top Date Navigation + Print & Excel CSV Export Bar
+        JPanel topCard = UiTheme.cardPanel(dark);
+        topCard.setLayout(new BorderLayout(10, 0));
+
+        JPanel dateNav = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        dateNav.setOpaque(false);
+        JLabel dateLbl = new JLabel(s.t("දිනය:", "Date:"));
+        dateLbl.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        dateLbl.setForeground(UiTheme.muted(dark));
+
+        JButton prevBtn = UiTheme.secondaryButton("< Prev", dark);
         prevBtn.addActionListener(e -> { selectedDate = selectedDate.minusDays(1); rebuild(); });
         JTextField dateField = new JTextField(selectedDate.format(DATE_FMT), 10);
+        UiTheme.styleField(dateField, dark);
+        dateField.setHorizontalAlignment(SwingConstants.CENTER);
         dateField.addActionListener(e -> {
             try { selectedDate = LocalDate.parse(dateField.getText().trim()); rebuild(); } catch (Exception ignored) {}
         });
-        JButton nextBtn = UiTheme.secondaryButton("Next >");
+        JButton nextBtn = UiTheme.secondaryButton("Next >", dark);
         nextBtn.addActionListener(e -> { selectedDate = selectedDate.plusDays(1); rebuild(); });
-        JButton todayBtn = UiTheme.secondaryButton("Today");
+        JButton todayBtn = UiTheme.secondaryButton("Today", dark);
         todayBtn.addActionListener(e -> { selectedDate = LocalDate.now(); rebuild(); });
+
+        dateNav.add(dateLbl);
+        dateNav.add(prevBtn);
+        dateNav.add(dateField);
+        dateNav.add(nextBtn);
+        dateNav.add(todayBtn);
+
+        JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightActions.setOpaque(false);
+        JButton csvBtn = UiTheme.accentButton(s.t("CSV බාගන්න (Excel)", "Export CSV (Excel)"), UiTheme.ACCENT_TEAL);
+        csvBtn.addActionListener(e -> exportActiveTabToCsv());
         JButton printRepBtn = UiTheme.primaryButton(s.printReport());
         printRepBtn.addActionListener(e -> printDailySummary());
+        rightActions.add(csvBtn);
+        rightActions.add(printRepBtn);
 
-        topBar.add(new JLabel("Date:"));
-        topBar.add(prevBtn);
-        topBar.add(dateField);
-        topBar.add(nextBtn);
-        topBar.add(todayBtn);
-        topBar.add(Box.createHorizontalStrut(12));
-        topBar.add(printRepBtn);
-        add(topBar, BorderLayout.NORTH);
+        topCard.add(dateNav, BorderLayout.WEST);
+        topCard.add(rightActions, BorderLayout.EAST);
+        add(topCard, BorderLayout.NORTH);
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.setFont(UiTheme.uiFont(Font.BOLD, 13));
-        tabs.addTab(s.t("දෛනික අලෙවි වාර්තාව", "Daily Sales"), buildDailySalesTab(dark, s));
-        tabs.addTab(s.t("දෛනික කොමිස්", "Commission"), buildCommissionTab(dark, s));
-        tabs.addTab(s.t("වෙන්ඩර් වාර්තාව", "Vendor Statement"), buildVendorStatementTab(dark, s));
-        tabs.addTab(s.t("ණය වාර්තාව", "Customer Outstanding"), buildCustomerOutstandingTab(dark, s));
-        tabs.addTab(s.purchasedHistory(), buildPurchasedHistoryTab(dark, s));
+        tabs.setBackground(UiTheme.card(dark));
+        tabs.setForeground(UiTheme.text(dark));
+        tabs.addTab("  " + s.t("දෛනික අලෙවි වාර්තාව", "Daily Sales") + "  ", buildDailySalesTab(dark, s));
+        tabs.addTab("  " + s.t("දෛනික කොමිස්", "Commission") + "  ", buildCommissionTab(dark, s));
+        tabs.addTab("  " + s.t("වෙන්ඩර් වාර්තාව", "Vendor Statement") + "  ", buildVendorStatementTab(dark, s));
+        tabs.addTab("  " + s.t("ණය වාර්තාව", "Customer Outstanding") + "  ", buildCustomerOutstandingTab(dark, s));
+        tabs.addTab("  " + s.purchasedHistory() + "  ", buildPurchasedHistoryTab(dark, s));
         tabs.setSelectedIndex(Math.min(activeTabIndex, 4));
         tabs.addChangeListener(e -> activeTabIndex = tabs.getSelectedIndex());
 
@@ -95,12 +120,13 @@ public final class ReportsPanel extends JPanel {
 
     private JPanel buildDailySalesTab(boolean dark, Strings s) {
         DailyReportSummary d = store.getDailySummary(selectedDate);
-        JPanel p = new JPanel(new BorderLayout(8, 8));
+        JPanel p = new JPanel(new BorderLayout(10, 10));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
-        JLabel hint = new JLabel(s.t("කෙටි ඉතිහාසය බැලීමට ඕනෑම අයිතමයක් ක්ලික් කරන්න",
-                "Click any row below to inspect its Brief History & print"));
+        JLabel hint = new JLabel(s.t("කෙටි ඉතිහාසය බැලීමට සහ මුද්‍රණය කිරීමට ඕනෑම අයිතමයක් ක්ලික් කරන්න",
+                "Click any row below to inspect its Brief History & print report"));
+        hint.setFont(UiTheme.uiFont(Font.PLAIN, 13));
         hint.setForeground(UiTheme.muted(dark));
         p.add(hint, BorderLayout.NORTH);
 
@@ -120,15 +146,15 @@ public final class ReportsPanel extends JPanel {
         for (String[] r : rows) tm.addRow(r);
 
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(34);
-        tbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        UiTheme.styleTable(tbl, dark, 1);
+        tbl.setRowHeight(38);
         tbl.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
                 int row = tbl.getSelectedRow();
                 if (row >= 0) openDailyMetricBriefHistory(row, rows[row][0], d);
             }
         });
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
         return p;
     }
 
@@ -215,16 +241,23 @@ public final class ReportsPanel extends JPanel {
 
     private JPanel buildCommissionTab(boolean dark, Strings s) {
         DailyReportSummary d = store.getDailySummary(selectedDate);
-        JPanel p = new JPanel(new BorderLayout(8, 8));
+        JPanel p = new JPanel(new BorderLayout(10, 10));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
-        JLabel banner = new JLabel("Daily Commission (" + selectedDate.format(DATE_FMT) + "): Rs. " + UiTheme.money(d.totalCommission));
-        banner.setFont(UiTheme.uiFont(Font.BOLD, 17));
-        banner.setForeground(UiTheme.PRIMARY);
-        p.add(banner, BorderLayout.NORTH);
+        JPanel bannerCard = UiTheme.accentCardPanel(dark, UiTheme.PRIMARY);
+        bannerCard.setLayout(new BorderLayout());
+        JLabel banner = new JLabel("Daily Commission (" + selectedDate.format(DATE_FMT) + ")");
+        banner.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        banner.setForeground(UiTheme.muted(dark));
+        JLabel val = new JLabel("Rs. " + UiTheme.money(d.totalCommission));
+        val.setFont(UiTheme.uiFont(Font.BOLD, 20));
+        val.setForeground(UiTheme.PRIMARY);
+        bannerCard.add(banner, BorderLayout.WEST);
+        bannerCard.add(val, BorderLayout.EAST);
+        p.add(bannerCard, BorderLayout.NORTH);
 
-        DefaultTableModel tm = new DefaultTableModel(new String[]{"Fruit", "Batch", "Vendor", "Kg", "Gross (Rs.)", "Commission", "Vendor Share"}, 0) {
+        DefaultTableModel tm = new DefaultTableModel(new String[]{"Fruit", "Batch", "Vendor", "Kg", "Gross (Rs.)", "Commission (Rs.)", "Vendor Share (Rs.)"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         for (Map<String, Object> row : store.getCommissionBreakdownForDate(selectedDate)) {
@@ -238,19 +271,20 @@ public final class ReportsPanel extends JPanel {
             });
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(26);
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        UiTheme.styleTable(tbl, dark, 3, 4, 5, 6);
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
         return p;
     }
 
     /** Simplified Vendor Statement: clean list, click a Vendor for Brief History + Print. */
     private JPanel buildVendorStatementTab(boolean dark, Strings s) {
-        JPanel p = new JPanel(new BorderLayout(8, 8));
+        JPanel p = new JPanel(new BorderLayout(10, 10));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
         JLabel hint = new JLabel(s.t("වෙන්ඩර් කෙටි ඉතිහාසය බැලීමට වෙන්ඩර් ක්ලික් කරන්න",
-                "Click a vendor to open their Brief History & print statement"));
+                "Click a vendor row below to open their Brief History & print statement"));
+        hint.setFont(UiTheme.uiFont(Font.PLAIN, 13));
         hint.setForeground(UiTheme.muted(dark));
         p.add(hint, BorderLayout.NORTH);
 
@@ -262,8 +296,8 @@ public final class ReportsPanel extends JPanel {
             tm.addRow(new Object[]{v.vendor.displayNameWithArea(), UiTheme.money(v.unsettledPayable)});
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(32);
-        tbl.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        UiTheme.styleTable(tbl, dark, 1);
+        tbl.setRowHeight(38);
         tbl.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
                 int row = tbl.getSelectedRow();
@@ -289,19 +323,26 @@ public final class ReportsPanel extends JPanel {
                 }
             }
         });
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
         return p;
     }
 
     private JPanel buildCustomerOutstandingTab(boolean dark, Strings s) {
-        JPanel p = new JPanel(new BorderLayout(8, 8));
+        JPanel p = new JPanel(new BorderLayout(10, 10));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
-        JLabel banner = new JLabel("Total Outstanding Credit: Rs. " + UiTheme.money(store.getTotalCustomerOutstanding()));
-        banner.setFont(UiTheme.uiFont(Font.BOLD, 17));
-        banner.setForeground(UiTheme.ACCENT_AMBER);
-        p.add(banner, BorderLayout.NORTH);
+        JPanel bannerCard = UiTheme.accentCardPanel(dark, UiTheme.ACCENT_AMBER);
+        bannerCard.setLayout(new BorderLayout());
+        JLabel banner = new JLabel("Total Outstanding Credit");
+        banner.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        banner.setForeground(UiTheme.muted(dark));
+        JLabel val = new JLabel("Rs. " + UiTheme.money(store.getTotalCustomerOutstanding()));
+        val.setFont(UiTheme.uiFont(Font.BOLD, 20));
+        val.setForeground(UiTheme.ACCENT_AMBER);
+        bannerCard.add(banner, BorderLayout.WEST);
+        bannerCard.add(val, BorderLayout.EAST);
+        p.add(bannerCard, BorderLayout.NORTH);
 
         List<Customer> debtors = new ArrayList<>();
         for (Customer c : store.customers) if (c.outstandingBalance > 0.01) debtors.add(c);
@@ -314,37 +355,44 @@ public final class ReportsPanel extends JPanel {
             tm.addRow(new Object[]{c.displayLabel(), c.phone, UiTheme.money(c.creditLimit), UiTheme.money(c.outstandingBalance)});
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(26);
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        UiTheme.styleTable(tbl, dark, 2, 3);
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
         return p;
     }
 
     private JPanel buildPurchasedHistoryTab(boolean dark, Strings s) {
-        JPanel p = new JPanel(new BorderLayout(8, 8));
+        JPanel p = new JPanel(new BorderLayout(10, 10));
         p.setBackground(UiTheme.bg(dark));
-        p.setBorder(new EmptyBorder(10, 4, 4, 4));
+        p.setBorder(new EmptyBorder(12, 4, 4, 4));
 
         List<FruitBatch> list = store.getPurchasedBatches(purchasedFilterByDate ? selectedDate : null);
         double totalCost = 0;
         for (FruitBatch b : list) totalCost += b.purchaseTotalCost;
 
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        top.setOpaque(false);
-        JButton allB = !purchasedFilterByDate ? UiTheme.primaryButton("All Dates") : UiTheme.secondaryButton("All Dates");
+        JPanel topCard = UiTheme.accentCardPanel(dark, UiTheme.ACCENT_INDIGO);
+        topCard.setLayout(new BorderLayout(10, 0));
+        JPanel toggles = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        toggles.setOpaque(false);
+        JButton allB = !purchasedFilterByDate
+                ? UiTheme.accentButton("All Dates", UiTheme.ACCENT_INDIGO) : UiTheme.secondaryButton("All Dates", dark);
         allB.addActionListener(e -> { purchasedFilterByDate = false; rebuild(); });
-        JButton dayB = purchasedFilterByDate ? UiTheme.primaryButton("Date: " + selectedDate.format(DATE_FMT))
-                : UiTheme.secondaryButton("Date: " + selectedDate.format(DATE_FMT));
+        JButton dayB = purchasedFilterByDate
+                ? UiTheme.accentButton("Date: " + selectedDate.format(DATE_FMT), UiTheme.ACCENT_INDIGO)
+                : UiTheme.secondaryButton("Date: " + selectedDate.format(DATE_FMT), dark);
         dayB.addActionListener(e -> { purchasedFilterByDate = true; rebuild(); });
-        JLabel sumLbl = new JLabel("   Total Purchased (" + list.size() + " lots): Rs. " + UiTheme.money(totalCost));
-        sumLbl.setFont(UiTheme.uiFont(Font.BOLD, 15));
+        toggles.add(allB);
+        toggles.add(dayB);
+
+        JLabel sumLbl = new JLabel("Total Purchased (" + list.size() + " lots): Rs. " + UiTheme.money(totalCost));
+        sumLbl.setFont(UiTheme.uiFont(Font.BOLD, 16));
         sumLbl.setForeground(UiTheme.ACCENT_INDIGO);
-        top.add(allB);
-        top.add(dayB);
-        top.add(sumLbl);
-        p.add(top, BorderLayout.NORTH);
+
+        topCard.add(toggles, BorderLayout.WEST);
+        topCard.add(sumLbl, BorderLayout.EAST);
+        p.add(topCard, BorderLayout.NORTH);
 
         DefaultTableModel tm = new DefaultTableModel(
-                new String[]{"Batch Code", "Fruit", "Supplier / Vendor", "Qty (Initial / Rem)", "Unit Cost", "Total Cost (Rs.)", "Date"}, 0) {
+                new String[]{"Batch Code", "Fruit", "Supplier / Vendor", "Qty (Initial / Rem)", "Unit Cost (Rs.)", "Total Cost (Rs.)", "Date"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         for (FruitBatch b : list) {
@@ -361,8 +409,8 @@ public final class ReportsPanel extends JPanel {
             });
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(26);
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        UiTheme.styleTable(tbl, dark, 3, 4, 5);
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
 
         double finalTotal = totalCost;
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
@@ -384,30 +432,152 @@ public final class ReportsPanel extends JPanel {
         return p;
     }
 
+    /** Exports the currently visible report tab to a UTF-8 BOM CSV file that opens cleanly in Excel. */
+    private void exportActiveTabToCsv() {
+        String dateTag = selectedDate.format(DATE_FMT);
+        String defaultName;
+        List<String[]> rows = new ArrayList<>();
+
+        switch (activeTabIndex) {
+            case 0: {
+                defaultName = "daily_sales_" + dateTag + ".csv";
+                DailyReportSummary d = store.getDailySummary(selectedDate);
+                rows.add(new String[]{"Metric", "Amount / Value"});
+                rows.add(new String[]{"Date", dateTag});
+                rows.add(new String[]{"Total Invoices", String.valueOf(d.invoiceCount)});
+                rows.add(new String[]{"Total Sales (Rs.)", String.format("%.2f", d.totalSales)});
+                rows.add(new String[]{"Cash Sales (Rs.)", String.format("%.2f", d.cashSales + d.partialCashCollected)});
+                rows.add(new String[]{"Credit Given (Rs.)", String.format("%.2f", d.creditGiven)});
+                rows.add(new String[]{"Credit Collected (Rs.)", String.format("%.2f", d.creditPaymentsCollected)});
+                rows.add(new String[]{"Returns (Rs.)", String.format("%.2f", d.totalReturns)});
+                rows.add(new String[]{"Labor Payments (Rs.)", String.format("%.2f", d.laborPaymentsTotal)});
+                rows.add(new String[]{"Commission (Rs.)", String.format("%.2f", d.totalCommission)});
+                rows.add(new String[]{"Cash in Hand (Rs.)", String.format("%.2f", d.totalCashInHand())});
+                break;
+            }
+            case 1: {
+                defaultName = "commission_" + dateTag + ".csv";
+                rows.add(new String[]{"Fruit", "Batch", "Vendor", "Kg", "Gross (Rs.)", "Commission (Rs.)", "Vendor Share (Rs.)"});
+                for (Map<String, Object> row : store.getCommissionBreakdownForDate(selectedDate)) {
+                    rows.add(new String[]{
+                        String.valueOf(row.get("fruit_name")),
+                        String.valueOf(row.get("batch_code")),
+                        String.valueOf(row.get("vendor_name")),
+                        String.format("%.1f", (Double) row.get("total_kg")),
+                        String.format("%.2f", (Double) row.get("gross_sales")),
+                        String.format("%.2f", (Double) row.get("commission_amount")),
+                        String.format("%.2f", (Double) row.get("vendor_amount"))
+                    });
+                }
+                break;
+            }
+            case 2: {
+                defaultName = "vendor_statement_" + dateTag + ".csv";
+                rows.add(new String[]{"Vendor", "Area", "Remaining Kg", "Remaining Boxes", "Unsettled Gross (Rs.)", "Commission (Rs.)", "Net Payable (Rs.)"});
+                for (VendorUnsettledSummary v : store.getVendorUnsettledSummaries()) {
+                    rows.add(new String[]{
+                        v.vendor.name, v.vendor.area,
+                        String.format("%.1f", v.remainingStockKg),
+                        String.valueOf(v.remainingStockBoxes),
+                        String.format("%.2f", v.unsettledGrossSales),
+                        String.format("%.2f", v.unsettledCommission),
+                        String.format("%.2f", v.unsettledPayable)
+                    });
+                }
+                break;
+            }
+            case 3: {
+                defaultName = "customer_outstanding_" + dateTag + ".csv";
+                rows.add(new String[]{"Customer", "Shop", "Phone", "Credit Limit (Rs.)", "Outstanding (Rs.)"});
+                for (Customer c : store.customers) {
+                    if (c.outstandingBalance > 0.01) {
+                        rows.add(new String[]{
+                            c.name, c.shopName, c.phone,
+                            String.format("%.2f", c.creditLimit),
+                            String.format("%.2f", c.outstandingBalance)
+                        });
+                    }
+                }
+                break;
+            }
+            default: {
+                defaultName = "purchased_history_" + (purchasedFilterByDate ? dateTag : "all") + ".csv";
+                rows.add(new String[]{"Batch Code", "Fruit", "Supplier / Vendor", "Unit", "Initial Qty", "Remaining Qty", "Unit Cost (Rs.)", "Total Cost (Rs.)", "Received"});
+                for (FruitBatch b : store.getPurchasedBatches(purchasedFilterByDate ? selectedDate : null)) {
+                    rows.add(new String[]{
+                        b.batchCode, b.fruitName, b.sourceDisplayName(), b.stockUnit,
+                        b.isBoxes() ? String.valueOf(b.initialCrates) : String.format("%.1f", b.initialWeightKg),
+                        b.isBoxes() ? String.valueOf(b.remainingCrates) : String.format("%.1f", b.remainingWeightKg),
+                        String.format("%.2f", b.purchaseUnitCost),
+                        String.format("%.2f", b.purchaseTotalCost),
+                        DT_FMT.format(Models.parseIso(b.receivedAt))
+                    });
+                }
+                break;
+            }
+        }
+
+        JFileChooser fc = new JFileChooser();
+        fc.setSelectedFile(new File(defaultName));
+        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        File out = fc.getSelectedFile();
+        try (FileOutputStream fos = new FileOutputStream(out)) {
+            // Write UTF-8 BOM so Microsoft Excel renders Sinhala Unicode properly
+            fos.write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+            try (Writer w = new OutputStreamWriter(fos, StandardCharsets.UTF_8)) {
+                for (String[] row : rows) {
+                    for (int i = 0; i < row.length; i++) {
+                        if (i > 0) w.write(',');
+                        w.write(csvEscape(row[i]));
+                    }
+                    w.write("\r\n");
+                }
+            }
+            AppLogger.get().info("Reports", "Exported CSV report to " + out.getAbsolutePath());
+            JOptionPane.showMessageDialog(this, "CSV exported successfully:\n" + out.getAbsolutePath());
+        } catch (Exception ex) {
+            AppLogger.get().error("Reports", "CSV export failed", ex);
+            JOptionPane.showMessageDialog(this, "Export failed: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private static String csvEscape(String s) {
+        if (s == null) return "";
+        if (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r")) {
+            return "\"" + s.replace("\"", "\"\"") + "\"";
+        }
+        return s;
+    }
+
     private void showBriefHistoryDialog(String title, List<String> lines) {
+        boolean dark = store.settings.darkMode;
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), title, Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(600, 460);
+        dlg.setSize(640, 480);
         dlg.setLocationRelativeTo(this);
-        dlg.setLayout(new BorderLayout(8, 8));
+        JPanel root = new JPanel(new BorderLayout(10, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(12, 12, 12, 12));
 
         JTextArea area = new JTextArea(lines.isEmpty() ? store.strings().noData() : String.join("\n", lines));
         area.setEditable(false);
-        area.setFont(new Font("Consolas", Font.PLAIN, 13));
-        area.setBorder(new EmptyBorder(10, 12, 10, 12));
-        dlg.add(new JScrollPane(area), BorderLayout.CENTER);
+        area.setFont(UiTheme.monoFont(Font.PLAIN, 13));
+        area.setBackground(UiTheme.card(dark));
+        area.setForeground(UiTheme.text(dark));
+        area.setBorder(new EmptyBorder(12, 14, 12, 14));
+        root.add(UiTheme.styledScroll(area, dark), BorderLayout.CENTER);
 
-        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        foot.setOpaque(false);
         JButton printBtn = UiTheme.primaryButton(store.strings().printReport());
-        printBtn.addActionListener(e -> {
-            ReceiptPrinter.showPreviewDialog(dlg, store,
-                    ReceiptPrinter.renderReportReceipt(title, selectedDate.format(DATE_FMT), lines, store.settings),
-                    title);
-        });
-        JButton closeBtn = UiTheme.secondaryButton(store.strings().close());
+        printBtn.addActionListener(e -> ReceiptPrinter.showPreviewDialog(dlg, store,
+                ReceiptPrinter.renderReportReceipt(title, selectedDate.format(DATE_FMT), lines, store.settings),
+                title));
+        JButton closeBtn = UiTheme.secondaryButton(store.strings().close(), dark);
         closeBtn.addActionListener(e -> dlg.dispose());
         foot.add(printBtn);
         foot.add(closeBtn);
-        dlg.add(foot, BorderLayout.SOUTH);
+        root.add(foot, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
         dlg.setVisible(true);
     }
 }

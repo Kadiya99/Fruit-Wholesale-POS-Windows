@@ -18,28 +18,38 @@ public final class ReturnsDialog extends JDialog {
 
     public ReturnsDialog(Window owner, DataStore store, Sale initialSale) {
         super(owner, store.strings().returnItem(), ModalityType.APPLICATION_MODAL);
-        setSize(700, 520);
+        setSize(740, 540);
         setLocationRelativeTo(owner);
+        boolean dark = store.settings.darkMode;
         Strings s = store.strings();
+
+        JPanel root = new JPanel(new BorderLayout(10, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(10, 12, 10, 12));
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab(s.returnItem(), buildReturnTab(store, initialSale));
-        tabs.addTab(s.t("ආපසු ඉතිහාසය", "Return History") + " (" + store.saleReturns.size() + ")", buildHistoryTab(store));
-        add(tabs, BorderLayout.CENTER);
+        tabs.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        tabs.addTab("  " + s.returnItem() + "  ", buildReturnTab(store, initialSale, dark));
+        tabs.addTab("  " + s.t("ආපසු ඉතිහාසය", "Return History") + " (" + store.saleReturns.size() + ")  ", buildHistoryTab(store, dark));
+        root.add(tabs, BorderLayout.CENTER);
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton close = UiTheme.secondaryButton(s.close());
+        foot.setOpaque(false);
+        JButton close = UiTheme.secondaryButton(s.close(), dark);
         close.addActionListener(e -> dispose());
         foot.add(close);
-        add(foot, BorderLayout.SOUTH);
+        root.add(foot, BorderLayout.SOUTH);
+        setContentPane(root);
     }
 
-    private JPanel buildReturnTab(DataStore store, Sale initialSale) {
+    private JPanel buildReturnTab(DataStore store, Sale initialSale, boolean dark) {
         Strings s = store.strings();
         JPanel p = new JPanel(new BorderLayout(10, 10));
-        p.setBorder(new EmptyBorder(12, 12, 12, 12));
+        p.setBackground(UiTheme.bg(dark));
+        p.setBorder(new EmptyBorder(12, 8, 8, 8));
 
         JComboBox<String> saleCombo = new JComboBox<>();
+        UiTheme.styleCombo(saleCombo, dark);
         List<Sale> allSales = store.sales;
         int initIdx = 0;
         for (int i = 0; i < allSales.size(); i++) {
@@ -48,11 +58,11 @@ public final class ReturnsDialog extends JDialog {
             if (initialSale != null && sl.id == initialSale.id) initIdx = i;
         }
 
-        DefaultTableModel tm = new DefaultTableModel(new String[]{"Fruit", "Batch", "Sold Qty", "Unit Price", "Total (Rs.)"}, 0) {
+        DefaultTableModel tm = new DefaultTableModel(new String[]{"Fruit", "Batch", "Sold Qty", "Unit Price (Rs.)", "Total (Rs.)"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         JTable table = new JTable(tm);
-        table.setRowHeight(26);
+        UiTheme.styleTable(table, dark, 2, 3, 4);
 
         Runnable reloadItems = () -> {
             tm.setRowCount(0);
@@ -70,7 +80,7 @@ public final class ReturnsDialog extends JDialog {
             reloadItems.run();
         }
 
-        JButton returnBtn = UiTheme.primaryButton(s.returnItem());
+        JButton returnBtn = UiTheme.dangerButton(s.returnItem());
         returnBtn.addActionListener(e -> {
             int sIdx = saleCombo.getSelectedIndex();
             int iIdx = table.getSelectedRow();
@@ -124,16 +134,18 @@ public final class ReturnsDialog extends JDialog {
         });
 
         p.add(saleCombo, BorderLayout.NORTH);
-        p.add(new JScrollPane(table), BorderLayout.CENTER);
+        p.add(UiTheme.styledScroll(table, dark), BorderLayout.CENTER);
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        foot.setOpaque(false);
         foot.add(returnBtn);
         p.add(foot, BorderLayout.SOUTH);
         return p;
     }
 
-    private JPanel buildHistoryTab(DataStore store) {
+    private JPanel buildHistoryTab(DataStore store, boolean dark) {
         JPanel p = new JPanel(new BorderLayout(8, 8));
-        p.setBorder(new EmptyBorder(10, 10, 10, 10));
+        p.setBackground(UiTheme.bg(dark));
+        p.setBorder(new EmptyBorder(12, 8, 8, 8));
         DefaultTableModel tm = new DefaultTableModel(new String[]{"Return No", "Bill", "Customer", "Fruit", "Refund (Rs.)", "Date"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
@@ -145,8 +157,8 @@ public final class ReturnsDialog extends JDialog {
             });
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(26);
-        p.add(new JScrollPane(tbl), BorderLayout.CENTER);
+        UiTheme.styleTable(tbl, dark, 4);
+        p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
         return p;
     }
 }

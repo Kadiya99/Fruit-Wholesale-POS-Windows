@@ -6,6 +6,8 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
@@ -22,8 +24,8 @@ public final class CustomersPanel extends JPanel {
 
     public CustomersPanel(DataStore store) {
         this.store = store;
-        setLayout(new BorderLayout(10, 10));
-        setBorder(new EmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBorder(new EmptyBorder(14, 16, 14, 16));
         rebuild();
     }
 
@@ -33,21 +35,51 @@ public final class CustomersPanel extends JPanel {
         Strings s = store.strings();
         setBackground(UiTheme.bg(dark));
 
+        int debtorsCount = 0;
+        for (Customer c : store.customers) if (c.outstandingBalance > 0.01) debtorsCount++;
+
+        // Top KPI + Search container
+        JPanel northWrap = new JPanel();
+        northWrap.setLayout(new BoxLayout(northWrap, BoxLayout.Y_AXIS));
+        northWrap.setOpaque(false);
+
+        JPanel kpiRow = new JPanel(new GridLayout(1, 2, 12, 0));
+        kpiRow.setOpaque(false);
+        kpiRow.add(miniKpi(s.t("මුළු ගැනුම්කරුවන්", "Total Customers"),
+                String.valueOf(store.customers.size()),
+                debtorsCount + " " + s.t("ණය ගැනුම්කරුවන්", "with active credit"),
+                UiTheme.ACCENT_BLUE, dark));
+        kpiRow.add(miniKpi(s.t("මුළු ණය ශේෂය", "Total Credit Outstanding"),
+                "Rs. " + UiTheme.money(store.getTotalCustomerOutstanding()),
+                s.t("ගෙවීම් සටහන් කළ විට Recent Bills ස්වයංක්‍රීයව යාවත්කාලීන වේ",
+                        "Settling credit automatically updates Dashboard Recent Bills"),
+                UiTheme.ACCENT_AMBER, dark));
+        northWrap.add(kpiRow);
+        northWrap.add(Box.createVerticalStrut(12));
+
         JPanel top = new JPanel(new BorderLayout(8, 0));
         top.setOpaque(false);
         JTextField searchF = new JTextField(search);
+        UiTheme.styleField(searchF, dark);
+        searchF.setToolTipText(s.t("නම, වෙළඳසැල හෝ දුරකථන අංකය සොයන්න", "Search customer name, shop, or phone"));
         searchF.addActionListener(e -> { search = searchF.getText(); rebuild(); });
-        JButton goBtn = UiTheme.secondaryButton(s.search());
+        JButton goBtn = UiTheme.secondaryButton(s.search(), dark);
         goBtn.addActionListener(e -> { search = searchF.getText(); rebuild(); });
+        JButton clearBtn = UiTheme.secondaryButton(s.t("මකන්න", "Clear"), dark);
+        clearBtn.addActionListener(e -> { search = ""; rebuild(); });
         JButton addBtn = UiTheme.primaryButton("+ " + s.t("නව ගැනුම්කරු", "Add Customer"));
         addBtn.addActionListener(e -> openCustomerDialog(null));
+
         JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         rightBtns.setOpaque(false);
         rightBtns.add(goBtn);
+        if (!search.trim().isEmpty()) rightBtns.add(clearBtn);
         rightBtns.add(addBtn);
         top.add(searchF, BorderLayout.CENTER);
         top.add(rightBtns, BorderLayout.EAST);
-        add(top, BorderLayout.NORTH);
+        northWrap.add(top);
+
+        add(northWrap, BorderLayout.NORTH);
 
         List<Customer> filtered = new ArrayList<>();
         String q = search.trim().toLowerCase();
@@ -61,43 +93,85 @@ public final class CustomersPanel extends JPanel {
         }
 
         DefaultTableModel tm = new DefaultTableModel(
-                new String[]{"Customer", "Shop", "Phone", "Credit Limit (Rs.)", "Outstanding (Rs.)"}, 0) {
+                new String[]{"Customer", "Shop", "Phone", "Credit Limit (Rs.)", "Outstanding (Rs.)", "Status"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         for (Customer c : filtered) {
+            String status = c.outstandingBalance > 0.01
+                    ? "Due: " + UiTheme.money(c.outstandingBalance)
+                    : "Settled";
             tm.addRow(new Object[]{
-                c.name, c.shopName, c.phone, UiTheme.money(c.creditLimit), UiTheme.money(c.outstandingBalance)
+                c.name, c.shopName, c.phone,
+                UiTheme.money(c.creditLimit),
+                UiTheme.money(c.outstandingBalance),
+                status
             });
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(28);
-        tbl.setFont(UiTheme.uiFont(Font.PLAIN, 13));
-        add(new JScrollPane(tbl), BorderLayout.CENTER);
+        UiTheme.styleTable(tbl, dark, 3, 4);
+        tbl.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    int row = tbl.getSelectedRow();
+                    if (row >= 0 && row < filtered.size()) openPaymentHistory(filtered.get(row));
+                }
+            }
+        });
+        add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
 
-        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        JPanel foot = new JPanel(new BorderLayout());
         foot.setOpaque(false);
-        JButton editBtn = UiTheme.secondaryButton("Edit");
+        JLabel tip = new JLabel(s.t("ගෙවීම් ඉතිහාසය බැලීමට පේළිය මත දෙවරක් ක්ලික් කරන්න",
+                "Tip: Double-click any customer row to view Payment History"));
+        tip.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        tip.setForeground(UiTheme.muted(dark));
+        foot.add(tip, BorderLayout.WEST);
+
+        JPanel footBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        footBtns.setOpaque(false);
+        JButton editBtn = UiTheme.secondaryButton("Edit", dark);
         editBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < filtered.size()) openCustomerDialog(filtered.get(row));
         });
-        JButton histBtn = UiTheme.secondaryButton("Payment History");
+        JButton histBtn = UiTheme.secondaryButton("Payment History", dark);
         histBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < filtered.size()) openPaymentHistory(filtered.get(row));
         });
-        JButton settleBtn = UiTheme.primaryButton(s.settleCredit());
+        JButton settleBtn = UiTheme.accentButton(s.settleCredit(), UiTheme.ACCENT_AMBER);
         settleBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < filtered.size()) openRecordPaymentDialog(filtered.get(row));
         });
-        foot.add(editBtn);
-        foot.add(histBtn);
-        foot.add(settleBtn);
+        footBtns.add(editBtn);
+        footBtns.add(histBtn);
+        footBtns.add(settleBtn);
+        foot.add(footBtns, BorderLayout.EAST);
         add(foot, BorderLayout.SOUTH);
 
         revalidate();
         repaint();
+    }
+
+    private JPanel miniKpi(String title, String value, String sub, Color accent, boolean dark) {
+        JPanel card = UiTheme.accentCardPanel(dark, accent);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        JLabel t = new JLabel(title);
+        t.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        t.setForeground(UiTheme.muted(dark));
+        JLabel v = new JLabel(value);
+        v.setFont(UiTheme.uiFont(Font.BOLD, 21));
+        v.setForeground(accent);
+        JLabel sl = new JLabel(sub);
+        sl.setFont(UiTheme.uiFont(Font.PLAIN, 11));
+        sl.setForeground(UiTheme.muted(dark));
+        card.add(t);
+        card.add(Box.createVerticalStrut(4));
+        card.add(v);
+        card.add(Box.createVerticalStrut(2));
+        card.add(sl);
+        return card;
     }
 
     private void openCustomerDialog(Customer existing) {
@@ -153,10 +227,15 @@ public final class CustomersPanel extends JPanel {
     }
 
     private void openPaymentHistory(Customer c) {
+        boolean dark = store.settings.darkMode;
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
                 "Payment History — " + c.displayLabel(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(600, 420);
+        dlg.setSize(640, 440);
         dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel(new BorderLayout(10, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(12, 12, 12, 12));
+
         DefaultTableModel tm = new DefaultTableModel(new String[]{"Receipt", "Date", "Paid (Rs.)", "Remaining (Rs.)", "Notes"}, 0) {
             @Override public boolean isCellEditable(int r, int col) { return false; }
         };
@@ -167,13 +246,16 @@ public final class CustomersPanel extends JPanel {
             }
         }
         JTable tbl = new JTable(tm);
-        tbl.setRowHeight(26);
-        dlg.add(new JScrollPane(tbl), BorderLayout.CENTER);
-        JButton close = UiTheme.secondaryButton(store.strings().close());
+        UiTheme.styleTable(tbl, dark, 2, 3);
+        root.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
+
+        JButton close = UiTheme.secondaryButton(store.strings().close(), dark);
         close.addActionListener(e -> dlg.dispose());
         JPanel f = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        f.setOpaque(false);
         f.add(close);
-        dlg.add(f, BorderLayout.SOUTH);
+        root.add(f, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
         dlg.setVisible(true);
     }
 }

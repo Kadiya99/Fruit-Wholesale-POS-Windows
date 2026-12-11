@@ -14,6 +14,8 @@ import java.util.List;
 
 /**
  * Settings & Branding panel enforcing Free Tier vs Full Access rules identically to Android POS v1.1.2.
+ * Includes Company Logo picker (shown in the sidebar), Thermal Header Image picker,
+ * live contrast label, Android-compatible Offline JSON Backup/Restore, and sticky Save footer.
  */
 public final class SettingsPanel extends JPanel {
     private final DataStore store;
@@ -32,6 +34,7 @@ public final class SettingsPanel extends JPanel {
         boolean full = store.isFullAccess();
         Strings s = store.strings();
         ShopSettings cfg = store.settings;
+        setBackground(UiTheme.bg(dark));
 
         JPanel content = new JPanel();
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
@@ -39,19 +42,31 @@ public final class SettingsPanel extends JPanel {
         content.setBorder(new EmptyBorder(14, 18, 18, 18));
 
         // 1. Account & License Card
-        JPanel licCard = UiTheme.cardPanel(dark);
-        licCard.setLayout(new GridLayout(0, 1, 4, 6));
+        JPanel licCard = UiTheme.accentCardPanel(dark, full ? UiTheme.PRIMARY : UiTheme.ACCENT_AMBER);
+        licCard.setLayout(new BoxLayout(licCard, BoxLayout.Y_AXIS));
         licCard.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel licHdr = new JLabel("Account & License  [" + (full ? "FULL ACCESS" : "FREE TIER") + "]");
-        licHdr.setFont(UiTheme.uiFont(Font.BOLD, 15));
-        licHdr.setForeground(full ? UiTheme.PRIMARY : UiTheme.ACCENT_AMBER);
-        licCard.add(licHdr);
-        licCard.add(styledLabel("Signed-in Phone: " + cfg.signedInPhone, dark));
-        licCard.add(styledLabel("Device ID: " + store.deviceId + (store.license.expiryDate != null
-                ? "  |  Valid until: " + store.license.expiryDate + " (" + store.license.daysRemaining + " days left)" : ""), dark));
+
+        JPanel licTop = new JPanel(new BorderLayout(8, 0));
+        licTop.setOpaque(false);
+        licTop.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel licHdr = sectionHeader("Account & License", dark);
+        JLabel planPill = full
+                ? UiTheme.pillBadge("FULL ACCESS", dark ? new Color(0x1B, 0x3A, 0x29) : UiTheme.PRIMARY_SOFT, UiTheme.PRIMARY)
+                : UiTheme.pillBadge("FREE TIER", new Color(0xFE, 0xF3, 0xC7), new Color(0x92, 0x40, 0x0E));
+        licTop.add(licHdr, BorderLayout.WEST);
+        licTop.add(planPill, BorderLayout.EAST);
+
+        JLabel phoneInfo = styledLabel("Signed-in Phone: " + (cfg.signedInPhone.isEmpty() ? "-" : cfg.signedInPhone), dark);
+        phoneInfo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel idInfo = styledLabel("Device ID: " + store.deviceId + (store.license.expiryDate != null
+                ? "   |   Valid until: " + store.license.expiryDate + " (" + store.license.daysRemaining + " days left)" : ""), dark);
+        idInfo.setFont(UiTheme.monoFont(Font.BOLD, 12));
+        idInfo.setAlignmentX(Component.LEFT_ALIGNMENT);
+
         JPanel licBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         licBtns.setOpaque(false);
-        JButton copyIdBtn = UiTheme.secondaryButton("Copy Device ID");
+        licBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JButton copyIdBtn = UiTheme.secondaryButton("Copy Device ID", dark);
         copyIdBtn.addActionListener(e -> {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(store.deviceId), null);
             JOptionPane.showMessageDialog(this, "Copied Device ID: " + store.deviceId);
@@ -63,113 +78,181 @@ public final class SettingsPanel extends JPanel {
         });
         licBtns.add(copyIdBtn);
         licBtns.add(activateBtn);
+
+        licCard.add(licTop);
+        licCard.add(Box.createVerticalStrut(8));
+        licCard.add(phoneInfo);
+        licCard.add(Box.createVerticalStrut(4));
+        licCard.add(idInfo);
+        licCard.add(Box.createVerticalStrut(10));
         licCard.add(licBtns);
         content.add(licCard);
         content.add(Box.createVerticalStrut(12));
 
-        // 2. Shop Profile & Phones (Single phone in Free Tier; Multiple phones in Full Access)
+        // 2. Shop Profile & Branding (Single phone in Free Tier; Multiple phones in Full Access)
         JPanel shopCard = UiTheme.cardPanel(dark);
-        shopCard.setLayout(new GridLayout(0, 2, 10, 8));
+        shopCard.setLayout(new BorderLayout(0, 10));
         shopCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        shopCard.add(sectionHeader("Shop Profile & Sidebar Logo", dark), BorderLayout.NORTH);
+
+        JPanel shopGrid = new JPanel(new GridLayout(0, 2, 12, 8));
+        shopGrid.setOpaque(false);
 
         JTextField shopSiF = new JTextField(cfg.shopNameSi);
+        UiTheme.styleField(shopSiF, dark);
         JTextField shopEnF = new JTextField(cfg.shopNameEn);
+        UiTheme.styleField(shopEnF, dark);
         JTextField addrF = new JTextField(cfg.address);
+        UiTheme.styleField(addrF, dark);
         JTextField phonesF = new JTextField(full
                 ? String.join(", ", cfg.phones)
                 : (cfg.phones.isEmpty() ? "" : cfg.phones.get(0)));
+        UiTheme.styleField(phonesF, dark);
         JTextField commF = new JTextField(String.format("%.1f", cfg.commissionPercent));
+        UiTheme.styleField(commF, dark);
+        JTextField logoPathF = new JTextField(cfg.companyLogoPath);
+        UiTheme.styleField(logoPathF, dark);
+        JButton browseLogoBtn = UiTheme.secondaryButton("Browse...", dark);
+        browseLogoBtn.addActionListener(e -> {
+            JFileChooser fc = new JFileChooser();
+            if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+                logoPathF.setText(fc.getSelectedFile().getAbsolutePath());
+            }
+        });
+        JPanel logoRow = new JPanel(new BorderLayout(6, 0));
+        logoRow.setOpaque(false);
+        logoRow.add(logoPathF, BorderLayout.CENTER);
+        logoRow.add(browseLogoBtn, BorderLayout.EAST);
+
         JCheckBox showDetailsCb = new JCheckBox("Show Shop Details on Bill", cfg.showShopDetailsOnBill);
         showDetailsCb.setOpaque(false);
+        showDetailsCb.setFont(UiTheme.uiFont(Font.BOLD, 13));
         showDetailsCb.setForeground(UiTheme.text(dark));
 
-        shopCard.add(styledLabel("Shop Name (Sinhala):", dark)); shopCard.add(shopSiF);
-        shopCard.add(styledLabel("Shop Name (English):", dark)); shopCard.add(shopEnF);
-        shopCard.add(styledLabel("Address:", dark)); shopCard.add(addrF);
-        shopCard.add(styledLabel(full ? "Phone Numbers (comma-separated):" : "Phone Number (Free Tier: single only):", dark));
-        shopCard.add(phonesF);
-        shopCard.add(styledLabel("Commission Rate (%):", dark)); shopCard.add(commF);
-        shopCard.add(new JLabel()); shopCard.add(showDetailsCb);
+        shopGrid.add(styledLabel("Shop Name (Sinhala):", dark)); shopGrid.add(shopSiF);
+        shopGrid.add(styledLabel("Shop Name (English):", dark)); shopGrid.add(shopEnF);
+        shopGrid.add(styledLabel("Address:", dark)); shopGrid.add(addrF);
+        shopGrid.add(styledLabel(full ? "Phone Numbers (comma-separated):" : "Phone Number (Free Tier: single only):", dark));
+        shopGrid.add(phonesF);
+        shopGrid.add(styledLabel("Commission Rate (%):", dark)); shopGrid.add(commF);
+        shopGrid.add(styledLabel("Company Logo Image (Sidebar):", dark)); shopGrid.add(logoRow);
+        shopGrid.add(new JLabel()); shopGrid.add(showDetailsCb);
+        shopCard.add(shopGrid, BorderLayout.CENTER);
         content.add(shopCard);
         content.add(Box.createVerticalStrut(12));
 
         // 3. Full Access Settings: Receipt Footer, Bill Logo Size, Auto-Refresh, App Lock
         JTextField footerSiF = new JTextField(cfg.receiptFooterSi);
+        UiTheme.styleField(footerSiF, dark);
         JTextField footerEnF = new JTextField(cfg.receiptFooterEn);
+        UiTheme.styleField(footerEnF, dark);
         JComboBox<Integer> logoScaleCb = new JComboBox<>(new Integer[]{50, 75, 100});
+        UiTheme.styleCombo(logoScaleCb, dark);
         logoScaleCb.setSelectedItem(cfg.thermalLogoScale);
         JComboBox<String> refreshCb = new JComboBox<>(new String[]{"Off (0s)", "15s", "30s", "60s", "300s"});
+        UiTheme.styleCombo(refreshCb, dark);
         int[] refreshVals = {0, 15, 30, 60, 300};
         for (int i = 0; i < refreshVals.length; i++) if (refreshVals[i] == cfg.autoRefreshSeconds) refreshCb.setSelectedIndex(i);
         JCheckBox appLockCb = new JCheckBox("Enable 4-Digit PIN App Lock", cfg.appLockEnabled);
         appLockCb.setOpaque(false);
+        appLockCb.setFont(UiTheme.uiFont(Font.BOLD, 13));
         appLockCb.setForeground(UiTheme.text(dark));
         JPasswordField pinF = new JPasswordField(cfg.appLockPin);
+        UiTheme.styleField(pinF, dark);
 
         JPanel proCard = UiTheme.cardPanel(dark);
-        proCard.setLayout(new GridLayout(0, 2, 10, 8));
+        proCard.setLayout(new BorderLayout(0, 10));
         proCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        proCard.add(sectionHeader("Pro Features & Security", dark), BorderLayout.NORTH);
+
+        JPanel proGrid = new JPanel(new GridLayout(0, 2, 12, 8));
+        proGrid.setOpaque(false);
         if (!full) {
-            proCard.add(styledLabel("Auto-Refresh, Receipt Footer, Bill Logo Size & PIN App Lock:", dark));
-            JButton unlockPro = UiTheme.primaryButton("[Pro] Unlock Full Access");
+            proGrid.add(styledLabel("Auto-Refresh, Receipt Footer, Bill Logo Size & PIN App Lock:", dark));
+            JButton unlockPro = UiTheme.accentButton("[Pro] Unlock Full Access", UiTheme.ACCENT_AMBER);
             unlockPro.addActionListener(e -> UiTheme.showFullAccessRequired(this, store, "Advanced Settings", onRefreshApp));
-            proCard.add(unlockPro);
+            proGrid.add(unlockPro);
         } else {
-            proCard.add(styledLabel("Receipt Footer (Sinhala):", dark)); proCard.add(footerSiF);
-            proCard.add(styledLabel("Receipt Footer (English):", dark)); proCard.add(footerEnF);
-            proCard.add(styledLabel("Bill Logo Size (%):", dark)); proCard.add(logoScaleCb);
-            proCard.add(styledLabel("Auto-Refresh Interval:", dark)); proCard.add(refreshCb);
-            proCard.add(appLockCb); proCard.add(pinF);
+            proGrid.add(styledLabel("Receipt Footer (Sinhala):", dark)); proGrid.add(footerSiF);
+            proGrid.add(styledLabel("Receipt Footer (English):", dark)); proGrid.add(footerEnF);
+            proGrid.add(styledLabel("Bill Logo Size (%):", dark)); proGrid.add(logoScaleCb);
+            proGrid.add(styledLabel("Auto-Refresh Interval:", dark)); proGrid.add(refreshCb);
+            proGrid.add(appLockCb); proGrid.add(pinF);
         }
+        proCard.add(proGrid, BorderLayout.CENTER);
         content.add(proCard);
         content.add(Box.createVerticalStrut(12));
 
         // 4. Thermal Printer Settings (Wi-Fi ESC/POS or Windows System Printer)
         JPanel prCard = UiTheme.cardPanel(dark);
-        prCard.setLayout(new GridLayout(0, 2, 10, 8));
+        prCard.setLayout(new BorderLayout(0, 10));
         prCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        prCard.add(sectionHeader("Thermal Printer & Receipt Header", dark), BorderLayout.NORTH);
+
+        JPanel prGrid = new JPanel(new GridLayout(0, 2, 12, 8));
+        prGrid.setOpaque(false);
 
         JComboBox<String> prTypeCb = new JComboBox<>(new String[]{"Wi-Fi ESC/POS (TCP/IP)", "Windows System Printer"});
+        UiTheme.styleCombo(prTypeCb, dark);
         prTypeCb.setSelectedIndex("windows".equals(cfg.printerType) ? 1 : 0);
         JTextField ipF = new JTextField(cfg.printerIp);
+        UiTheme.styleField(ipF, dark);
         JTextField portF = new JTextField(String.valueOf(cfg.printerPort));
+        UiTheme.styleField(portF, dark);
         JComboBox<String> winPrCb = new JComboBox<>();
+        UiTheme.styleCombo(winPrCb, dark);
         winPrCb.addItem("");
         for (String wp : ReceiptPrinter.listWindowsPrinters()) winPrCb.addItem(wp);
         winPrCb.setSelectedItem(cfg.windowsPrinterName);
         JComboBox<String> paperCb = new JComboBox<>(new String[]{"80mm (576px)", "58mm (384px)"});
+        UiTheme.styleCombo(paperCb, dark);
         paperCb.setSelectedIndex(cfg.paperWidthMm == 58 ? 1 : 0);
+
+        JLabel contrastLbl = styledLabel("Print Contrast (" + cfg.printContrast + "%):", dark);
         JSlider contrastSl = new JSlider(0, 100, cfg.printContrast);
+        contrastSl.setOpaque(false);
+        contrastSl.addChangeListener(e -> contrastLbl.setText("Print Contrast (" + contrastSl.getValue() + "%):"));
+
         JTextField headerImgF = new JTextField(cfg.thermalHeaderPath);
-        JButton pickHeaderBtn = UiTheme.secondaryButton("Browse Thermal Header Image");
+        UiTheme.styleField(headerImgF, dark);
+        JButton pickHeaderBtn = UiTheme.secondaryButton("Browse...", dark);
         pickHeaderBtn.addActionListener(e -> {
             JFileChooser fc = new JFileChooser();
             if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
                 headerImgF.setText(fc.getSelectedFile().getAbsolutePath());
             }
         });
+        JPanel headerRow = new JPanel(new BorderLayout(6, 0));
+        headerRow.setOpaque(false);
+        headerRow.add(headerImgF, BorderLayout.CENTER);
+        headerRow.add(pickHeaderBtn, BorderLayout.EAST);
 
-        prCard.add(styledLabel("Printer Type:", dark)); prCard.add(prTypeCb);
-        prCard.add(styledLabel("Wi-Fi Printer IP:", dark)); prCard.add(ipF);
-        prCard.add(styledLabel("Wi-Fi Printer Port:", dark)); prCard.add(portF);
-        prCard.add(styledLabel("Windows Printer:", dark)); prCard.add(winPrCb);
-        prCard.add(styledLabel("Paper Width:", dark)); prCard.add(paperCb);
-        prCard.add(styledLabel("Print Contrast (" + cfg.printContrast + "%):", dark)); prCard.add(contrastSl);
-        prCard.add(styledLabel("Thermal Header Image Path:", dark)); prCard.add(headerImgF);
-        prCard.add(pickHeaderBtn);
-        JButton testPrintBtn = UiTheme.secondaryButton("Test Print Preview");
+        JButton testPrintBtn = UiTheme.accentButton("Test Print Preview", UiTheme.ACCENT_TEAL);
         testPrintBtn.addActionListener(e -> ReceiptPrinter.showPreviewDialog(
                 this, store, ReceiptPrinter.renderTestPrint(store.settings, s), "Test_Print"));
-        prCard.add(testPrintBtn);
+
+        prGrid.add(styledLabel("Printer Type:", dark)); prGrid.add(prTypeCb);
+        prGrid.add(styledLabel("Wi-Fi Printer IP:", dark)); prGrid.add(ipF);
+        prGrid.add(styledLabel("Wi-Fi Printer Port:", dark)); prGrid.add(portF);
+        prGrid.add(styledLabel("Windows Printer:", dark)); prGrid.add(winPrCb);
+        prGrid.add(styledLabel("Paper Width:", dark)); prGrid.add(paperCb);
+        prGrid.add(contrastLbl); prGrid.add(contrastSl);
+        prGrid.add(styledLabel("Thermal Header Image Path:", dark)); prGrid.add(headerRow);
+        prGrid.add(new JLabel()); prGrid.add(testPrintBtn);
+        prCard.add(prGrid, BorderLayout.CENTER);
         content.add(prCard);
         content.add(Box.createVerticalStrut(12));
 
         // 5. Offline JSON Backup & Restore (Compatible with Android POS JSON!) + Logs
         JPanel bkCard = UiTheme.cardPanel(dark);
-        bkCard.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 6));
+        bkCard.setLayout(new BorderLayout(0, 10));
         bkCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bkCard.add(sectionHeader("Offline JSON Backup (Android Compatible) & Diagnostics", dark), BorderLayout.NORTH);
 
-        JButton exportJsonBtn = UiTheme.secondaryButton("Export Offline JSON Backup");
+        JPanel bkBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        bkBtns.setOpaque(false);
+
+        JButton exportJsonBtn = UiTheme.secondaryButton("Export Offline JSON Backup", dark);
         exportJsonBtn.addActionListener(e -> {
             JFileChooser fc = new JFileChooser();
             String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
@@ -177,14 +260,14 @@ public final class SettingsPanel extends JPanel {
             if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
                 try {
                     store.exportBackupToFile(fc.getSelectedFile().toPath());
-                    JOptionPane.showMessageDialog(this, "Backup saved: " + fc.getSelectedFile().getAbsolutePath());
+                    JOptionPane.showMessageDialog(this, "Backup saved:\n" + fc.getSelectedFile().getAbsolutePath());
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(this, ex.getMessage(), "Backup Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
         });
 
-        JButton importJsonBtn = UiTheme.secondaryButton("Restore Offline JSON Backup");
+        JButton importJsonBtn = UiTheme.secondaryButton("Restore Offline JSON Backup", dark);
         importJsonBtn.addActionListener(e -> {
             int ok = JOptionPane.showConfirmDialog(this,
                     "This replaces current local records with the selected POS JSON backup (compatible with Android backups). Continue?",
@@ -202,18 +285,32 @@ public final class SettingsPanel extends JPanel {
             }
         });
 
-        JButton logsBtn = UiTheme.secondaryButton(s.navLogs() + " & Diagnostics");
+        JButton logsBtn = UiTheme.secondaryButton(s.navLogs() + " & Diagnostics", dark);
         logsBtn.addActionListener(e -> new LogsDialog(SwingUtilities.getWindowAncestor(this), store).setVisible(true));
 
-        bkCard.add(exportJsonBtn);
-        bkCard.add(importJsonBtn);
-        bkCard.add(logsBtn);
+        bkBtns.add(exportJsonBtn);
+        bkBtns.add(importJsonBtn);
+        bkBtns.add(logsBtn);
+        bkCard.add(bkBtns, BorderLayout.CENTER);
         content.add(bkCard);
-        content.add(Box.createVerticalStrut(14));
 
-        // Save Settings Button
+        JScrollPane sc = UiTheme.styledScroll(content, dark);
+        sc.setBorder(null);
+        add(sc, BorderLayout.CENTER);
+
+        // Sticky Save Footer Bar
+        JPanel footer = new JPanel(new BorderLayout(10, 0));
+        footer.setBackground(UiTheme.card(dark));
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiTheme.border(dark)),
+                new EmptyBorder(10, 18, 10, 18)));
+
+        JLabel meta = new JLabel("Fruit Wholesale POS Desktop v" + Models.APP_VERSION + "  •  Data: " + store.dataDir);
+        meta.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        meta.setForeground(UiTheme.muted(dark));
+        footer.add(meta, BorderLayout.WEST);
+
         JButton saveBtn = UiTheme.primaryButton(s.save() + " Settings");
-        saveBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
         saveBtn.addActionListener(e -> {
             ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
             next.shopNameSi = shopSiF.getText().trim();
@@ -226,6 +323,7 @@ public final class SettingsPanel extends JPanel {
             if (ph.isEmpty()) ph.add("077 123 4567");
             next.phones = full ? ph : new ArrayList<>(Collections.singletonList(ph.get(0)));
             try { next.commissionPercent = Math.max(0, Math.min(100, Double.parseDouble(commF.getText().trim()))); } catch (Exception ignored) {}
+            next.companyLogoPath = logoPathF.getText().trim();
             next.showShopDetailsOnBill = showDetailsCb.isSelected();
 
             if (full) {
@@ -252,14 +350,18 @@ public final class SettingsPanel extends JPanel {
             JOptionPane.showMessageDialog(this, "Settings saved!");
             onRefreshApp.run();
         });
-        content.add(saveBtn);
-        content.add(Box.createVerticalStrut(10));
-        content.add(styledLabel("Fruit Wholesale POS (Windows Desktop .jar) • v" + Models.APP_VERSION
-                + "  |  Data folder: " + store.dataDir, dark));
+        footer.add(saveBtn, BorderLayout.EAST);
+        add(footer, BorderLayout.SOUTH);
 
-        add(new JScrollPane(content), BorderLayout.CENTER);
         revalidate();
         repaint();
+    }
+
+    private static JLabel sectionHeader(String text, boolean dark) {
+        JLabel l = new JLabel(text);
+        l.setFont(UiTheme.uiFont(Font.BOLD, 15));
+        l.setForeground(UiTheme.text(dark));
+        return l;
     }
 
     private static JLabel styledLabel(String text, boolean dark) {

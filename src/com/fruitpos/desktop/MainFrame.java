@@ -1,15 +1,28 @@
 package com.fruitpos.desktop;
 
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 /**
- * Main executable entry point for Fruit Wholesale POS (Windows Desktop .jar — v1.1.2).
+ * Modern Desktop Shell for Fruit Wholesale POS (Windows .jar — v1.1.2)
+ * with left sidebar navigation, live clock, keyboard shortcuts (F1–F6, Ctrl+L),
+ * Day/Night theme, bilingual Sinhala/English toggle, and PIN App Lock.
  */
 public final class MainFrame extends JFrame {
+    private static final DateTimeFormatter CLOCK_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm");
+    private static final String[] CARD_KEYS = {"dashboard", "pos", "vendors", "customers", "reports", "settings"};
+
     private final DataStore store;
-    private final JTabbedPane tabs;
+    private final CardLayout cardLayout = new CardLayout();
+    private final JPanel cardHost = new JPanel(cardLayout);
+
     private final DashboardPanel dashboardPanel;
     private final PosBillingPanel posPanel;
     private final VendorsPanel vendorsPanel;
@@ -17,86 +30,178 @@ public final class MainFrame extends JFrame {
     private final ReportsPanel reportsPanel;
     private final SettingsPanel settingsPanel;
 
-    private JLabel shopTitleLabel;
-    private JLabel planBadgeLabel;
-    private JButton langBtn;
-    private JButton themeBtn;
+    private int activeIndex = 0;
+    private JPanel sidebar;
+    private JPanel topBar;
+    private JLabel logoLabel;
+    private JLabel shopNameLabel;
+    private JLabel planStatusLabel;
+    private JLabel pageTitleLabel;
+    private JLabel clockLabel;
+    private final UiTheme.RoundedButton[] navButtons = new UiTheme.RoundedButton[6];
+    private UiTheme.RoundedButton themeBtn;
+    private UiTheme.RoundedButton langBtn;
+    private UiTheme.RoundedButton lockBtn;
+    private UiTheme.RoundedButton logsBtn;
     private javax.swing.Timer autoRefreshTimer;
 
     public MainFrame(DataStore store) {
         super(store.strings().appTitle() + " — v" + Models.APP_VERSION);
         this.store = store;
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-        setSize(1220, 780);
-        setMinimumSize(new Dimension(980, 640));
+        setSize(1280, 800);
+        setMinimumSize(new Dimension(1024, 660));
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
 
-        tabs = new JTabbedPane(JTabbedPane.TOP);
-        tabs.setFont(UiTheme.uiFont(Font.BOLD, 14));
-
-        dashboardPanel = new DashboardPanel(store, idx -> tabs.setSelectedIndex(idx));
+        dashboardPanel = new DashboardPanel(store, this::navigateTo);
         posPanel = new PosBillingPanel(store);
         vendorsPanel = new VendorsPanel(store, this::refreshAll);
         customersPanel = new CustomersPanel(store);
         reportsPanel = new ReportsPanel(store, this::refreshAll);
         settingsPanel = new SettingsPanel(store, this::refreshAll);
 
-        add(buildHeaderBar(), BorderLayout.NORTH);
+        cardHost.add(dashboardPanel, CARD_KEYS[0]);
+        cardHost.add(posPanel, CARD_KEYS[1]);
+        cardHost.add(vendorsPanel, CARD_KEYS[2]);
+        cardHost.add(customersPanel, CARD_KEYS[3]);
+        cardHost.add(reportsPanel, CARD_KEYS[4]);
+        cardHost.add(settingsPanel, CARD_KEYS[5]);
 
-        tabs.addTab("Dashboard", dashboardPanel);
-        tabs.addTab("POS Billing", posPanel);
-        tabs.addTab("Vendors", vendorsPanel);
-        tabs.addTab("Customers", customersPanel);
-        tabs.addTab("Reports", reportsPanel);
-        tabs.addTab("Settings", settingsPanel);
-        add(tabs, BorderLayout.CENTER);
+        sidebar = buildSidebar();
+        topBar = buildTopBar();
+
+        JPanel rightShell = new JPanel(new BorderLayout());
+        rightShell.add(topBar, BorderLayout.NORTH);
+        rightShell.add(cardHost, BorderLayout.CENTER);
+
+        add(sidebar, BorderLayout.WEST);
+        add(rightShell, BorderLayout.CENTER);
+
+        registerKeyboardShortcuts();
+
+        // Live header clock timer (every 15 seconds)
+        new javax.swing.Timer(15_000, e -> {
+            if (clockLabel != null) clockLabel.setText(CLOCK_FMT.format(LocalDateTime.now()));
+        }).start();
 
         store.addChangeListener(() -> SwingUtilities.invokeLater(this::refreshAll));
         refreshAll();
     }
 
-    private JPanel buildHeaderBar() {
+    private JPanel buildSidebar() {
+        JPanel sb = new JPanel(new BorderLayout());
+        sb.setPreferredSize(new Dimension(232, 0));
+        sb.setBorder(new EmptyBorder(18, 14, 16, 14));
+
+        // Brand Header
+        JPanel brand = new JPanel();
+        brand.setOpaque(false);
+        brand.setLayout(new BoxLayout(brand, BoxLayout.Y_AXIS));
+
+        logoLabel = new JLabel();
+        logoLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        shopNameLabel = new JLabel();
+        shopNameLabel.setFont(UiTheme.uiFont(Font.BOLD, 16));
+        shopNameLabel.setForeground(Color.WHITE);
+        shopNameLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        planStatusLabel = new JLabel();
+        planStatusLabel.setFont(UiTheme.uiFont(Font.BOLD, 11));
+        planStatusLabel.setForeground(new Color(0xFD, 0xE6, 0x8A));
+        planStatusLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        planStatusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        planStatusLabel.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                new PhoneSignInDialog(MainFrame.this, store, true).setVisible(true);
+                refreshAll();
+            }
+        });
+
+        brand.add(logoLabel);
+        brand.add(Box.createVerticalStrut(6));
+        brand.add(shopNameLabel);
+        brand.add(Box.createVerticalStrut(4));
+        brand.add(planStatusLabel);
+        brand.add(Box.createVerticalStrut(18));
+
+        // Navigation Buttons
+        JPanel navList = new JPanel();
+        navList.setOpaque(false);
+        navList.setLayout(new BoxLayout(navList, BoxLayout.Y_AXIS));
+
+        for (int i = 0; i < 6; i++) {
+            final int idx = i;
+            UiTheme.RoundedButton btn = new UiTheme.RoundedButton(
+                    "", new Color(0, 0, 0, 0), UiTheme.sidebarHover(false), Color.WHITE, null, 10);
+            btn.setHorizontalAlignment(SwingConstants.LEFT);
+            btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+            btn.setAlignmentX(Component.LEFT_ALIGNMENT);
+            btn.addActionListener(e -> navigateTo(idx));
+            navButtons[i] = btn;
+            navList.add(btn);
+            navList.add(Box.createVerticalStrut(6));
+        }
+
+        // Bottom Footer (Version + Shortcut Hint)
+        JPanel foot = new JPanel();
+        foot.setOpaque(false);
+        foot.setLayout(new BoxLayout(foot, BoxLayout.Y_AXIS));
+        JLabel ver = new JLabel("POS Desktop • v" + Models.APP_VERSION);
+        ver.setFont(UiTheme.uiFont(Font.BOLD, 11));
+        ver.setForeground(new Color(0xBB, 0xF7, 0xD0));
+        JLabel keys = new JLabel("Shortcuts: F1–F6, Ctrl+L");
+        keys.setFont(UiTheme.uiFont(Font.PLAIN, 11));
+        keys.setForeground(new Color(0x9C, 0xC9, 0xB1));
+        foot.add(ver);
+        foot.add(Box.createVerticalStrut(2));
+        foot.add(keys);
+
+        sb.add(brand, BorderLayout.NORTH);
+        sb.add(navList, BorderLayout.CENTER);
+        sb.add(foot, BorderLayout.SOUTH);
+        return sb;
+    }
+
+    private JPanel buildTopBar() {
         JPanel bar = new JPanel(new BorderLayout(12, 0));
-        bar.setBackground(UiTheme.PRIMARY);
-        bar.setBorder(new EmptyBorder(10, 16, 10, 16));
+        bar.setBorder(new EmptyBorder(12, 18, 12, 18));
 
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         left.setOpaque(false);
-        shopTitleLabel = new JLabel();
-        shopTitleLabel.setFont(UiTheme.uiFont(Font.BOLD, 18));
-        shopTitleLabel.setForeground(Color.WHITE);
-        planBadgeLabel = new JLabel();
-        planBadgeLabel.setFont(UiTheme.uiFont(Font.BOLD, 12));
-        planBadgeLabel.setForeground(new Color(0xFE, 0xF0, 0x8A));
-        left.add(shopTitleLabel);
-        left.add(planBadgeLabel);
+        pageTitleLabel = new JLabel();
+        pageTitleLabel.setFont(UiTheme.uiFont(Font.BOLD, 20));
+        clockLabel = new JLabel(CLOCK_FMT.format(LocalDateTime.now()));
+        clockLabel.setFont(UiTheme.monoFont(Font.PLAIN, 12));
+        left.add(pageTitleLabel);
+        left.add(Box.createHorizontalStrut(10));
+        left.add(clockLabel);
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.setOpaque(false);
 
-        JButton logsBtn = UiTheme.secondaryButton("Logs");
+        logsBtn = (UiTheme.RoundedButton) UiTheme.secondaryButton("Logs");
         logsBtn.addActionListener(e -> new LogsDialog(this, store).setVisible(true));
 
-        themeBtn = UiTheme.secondaryButton("Dark");
-        themeBtn.addActionListener(e -> {
-            store.settings.darkMode = !store.settings.darkMode;
-            store.updateSettings(store.settings);
-        });
-
-        langBtn = UiTheme.secondaryButton("සිං / EN");
-        langBtn.addActionListener(e -> {
-            store.settings.language = "si".equals(store.settings.language) ? "en" : "si";
-            store.updateSettings(store.settings);
-        });
-
-        JButton lockBtn = UiTheme.secondaryButton("Lock");
+        lockBtn = (UiTheme.RoundedButton) UiTheme.secondaryButton("Lock");
         lockBtn.addActionListener(e -> {
             if (store.isFullAccess() && store.settings.appLockEnabled && !store.settings.appLockPin.isEmpty()) {
                 promptPinUnlock();
             } else {
                 JOptionPane.showMessageDialog(this, "Enable 4-Digit PIN App Lock in Settings first (Full Access).");
             }
+        });
+
+        themeBtn = (UiTheme.RoundedButton) UiTheme.secondaryButton("Night");
+        themeBtn.addActionListener(e -> {
+            store.settings.darkMode = !store.settings.darkMode;
+            store.updateSettings(store.settings);
+        });
+
+        langBtn = (UiTheme.RoundedButton) UiTheme.secondaryButton("EN");
+        langBtn.addActionListener(e -> {
+            store.settings.language = "si".equals(store.settings.language) ? "en" : "si";
+            store.updateSettings(store.settings);
         });
 
         right.add(logsBtn);
@@ -109,21 +214,114 @@ public final class MainFrame extends JFrame {
         return bar;
     }
 
+    private void registerKeyboardShortcuts() {
+        JRootPane rp = getRootPane();
+        int[] fKeys = {KeyEvent.VK_F1, KeyEvent.VK_F2, KeyEvent.VK_F3, KeyEvent.VK_F4, KeyEvent.VK_F5, KeyEvent.VK_F6};
+        for (int i = 0; i < fKeys.length; i++) {
+            final int idx = i;
+            String act = "nav_" + i;
+            rp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(fKeys[i], 0), act);
+            rp.getActionMap().put(act, new AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) { navigateTo(idx); }
+            });
+        }
+        rp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_L, InputEvent.CTRL_DOWN_MASK), "lock_app");
+        rp.getActionMap().put("lock_app", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) {
+                if (store.isFullAccess() && store.settings.appLockEnabled && !store.settings.appLockPin.isEmpty()) {
+                    promptPinUnlock();
+                }
+            }
+        });
+    }
+
+    public void navigateTo(int idx) {
+        if (idx < 0 || idx >= CARD_KEYS.length) return;
+        activeIndex = idx;
+        cardLayout.show(cardHost, CARD_KEYS[idx]);
+        updateSidebarAndHeaderStyles();
+    }
+
+    private void updateSidebarAndHeaderStyles() {
+        boolean dark = store.settings.darkMode;
+        Strings s = store.strings();
+
+        sidebar.setBackground(UiTheme.sidebarBg(dark));
+        topBar.setBackground(UiTheme.card(dark));
+        topBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, UiTheme.border(dark)),
+                new EmptyBorder(12, 18, 12, 18)));
+
+        pageTitleLabel.setForeground(UiTheme.text(dark));
+        clockLabel.setForeground(UiTheme.muted(dark));
+
+        String[] labels = {
+            "  F1   " + s.navDashboard(),
+            "  F2   " + s.navPos(),
+            "  F3   " + s.navVendors() + " & " + s.stocks(),
+            "  F4   " + s.navCustomers(),
+            "  F5   " + (store.isFreeTier() ? "[Pro] " : "") + s.navReports(),
+            "  F6   " + s.navSettings()
+        };
+        String[] pageTitles = {
+            s.navDashboard(), s.navPos(), s.navVendors() + " & " + s.stocks(),
+            s.navCustomers(), s.navReports(), s.navSettings()
+        };
+
+        pageTitleLabel.setText(pageTitles[activeIndex]);
+        for (int i = 0; i < navButtons.length; i++) {
+            navButtons[i].setText(labels[i]);
+            boolean active = (i == activeIndex);
+            navButtons[i].setPalette(
+                    active ? UiTheme.sidebarActive(dark) : new Color(0, 0, 0, 0),
+                    active ? UiTheme.sidebarActive(dark) : UiTheme.sidebarHover(dark),
+                    active ? Color.WHITE : new Color(0xDC, 0xED, 0xE3),
+                    null
+            );
+        }
+
+        Color secFill = dark ? new Color(0x23, 0x2F, 0x29) : new Color(0xF8, 0xFA, 0xF9);
+        Color secHov = dark ? new Color(0x2D, 0x3D, 0x35) : new Color(0xE8, 0xF0, 0xEC);
+        Color secFg = UiTheme.text(dark);
+        Color secBrd = UiTheme.border(dark);
+        for (UiTheme.RoundedButton b : new UiTheme.RoundedButton[]{logsBtn, lockBtn, themeBtn, langBtn}) {
+            b.setPalette(secFill, secHov, secFg, secBrd);
+        }
+        logsBtn.setText(s.navLogs());
+        themeBtn.setText(dark ? s.t("දිවා (Day)", "Day Mode") : s.t("රාත්‍රී (Night)", "Night Mode"));
+        langBtn.setText("si".equals(store.settings.language) ? "EN" : "සිංහල");
+        lockBtn.setVisible(store.isFullAccess() && store.settings.appLockEnabled);
+    }
+
     private void refreshAll() {
         Strings s = store.strings();
         setTitle(store.settings.activeShopName() + " — " + s.appTitle() + " v" + Models.APP_VERSION);
-        shopTitleLabel.setText(store.settings.activeShopName());
-        planBadgeLabel.setText("  [" + (store.isFullAccess() ? s.fullAccess() : s.freeTier()) + " • v" + Models.APP_VERSION + "]");
-        langBtn.setText("si".equals(store.settings.language) ? "EN" : "සිං");
-        themeBtn.setText(store.settings.darkMode ? "Day" : "Night");
+        shopNameLabel.setText(store.settings.activeShopName());
+        planStatusLabel.setText(store.isFullAccess()
+                ? "★ " + s.fullAccess() + " (" + store.license.daysRemaining + "d left)"
+                : "● " + s.freeTier() + " — Click to Upgrade");
 
-        tabs.setTitleAt(0, s.navDashboard());
-        tabs.setTitleAt(1, s.navPos());
-        tabs.setTitleAt(2, s.navVendors());
-        tabs.setTitleAt(3, s.navCustomers());
-        tabs.setTitleAt(4, (store.isFreeTier() ? "[Pro] " : "") + s.navReports());
-        tabs.setTitleAt(5, s.navSettings());
+        // Update optional shop logo thumbnail in sidebar
+        logoLabel.setIcon(null);
+        logoLabel.setText("● FRUIT POS");
+        logoLabel.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        logoLabel.setForeground(new Color(0x86, 0xEF, 0xAC));
+        if (store.settings.companyLogoPath != null && !store.settings.companyLogoPath.trim().isEmpty()) {
+            try {
+                File f = new File(store.settings.companyLogoPath);
+                if (f.exists()) {
+                    BufferedImage raw = ImageIO.read(f);
+                    if (raw != null) {
+                        Image scaled = raw.getScaledInstance(46, 46, Image.SCALE_SMOOTH);
+                        logoLabel.setIcon(new ImageIcon(scaled));
+                        logoLabel.setText("");
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
 
+        updateSidebarAndHeaderStyles();
         dashboardPanel.rebuild();
         posPanel.rebuild();
         vendorsPanel.rebuild();
@@ -149,17 +347,15 @@ public final class MainFrame extends JFrame {
             JPasswordField pf = new JPasswordField();
             int ok = JOptionPane.showConfirmDialog(this, pf, "App Locked — Enter 4-Digit PIN",
                     JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-            if (ok != JOptionPane.OK_OPTION) {
-                System.exit(0);
-            }
-            if (store.settings.appLockPin.equals(new String(pf.getPassword()).trim())) {
-                return;
-            }
+            if (ok != JOptionPane.OK_OPTION) System.exit(0);
+            if (store.settings.appLockPin.equals(new String(pf.getPassword()).trim())) return;
             JOptionPane.showMessageDialog(this, "Incorrect PIN. Try again.", "Locked", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     public static void main(String[] args) {
+        System.setProperty("awt.useSystemAAFontSettings", "on");
+        System.setProperty("swing.aatext", "true");
         try {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         } catch (Exception ignored) {}

@@ -14,11 +14,11 @@ import java.util.*;
 import java.util.List;
 
 /**
- * POS Billing Panel:
- * - Inline Labor Payment (with History button) & Settle Credit buttons (Full Access, no bubble)
- * - KG & Boxes batch entry (0% commission for Purchased Stock)
- * - Additional Charges (Full Access) & Discount (all tiers)
- * - Cash / Credit / Partial payment with Credit Limit warning & direct printing
+ * Modern POS Billing Panel:
+ * - Inline Labor Payment (with History button) & Settle Credit buttons (Full Access)
+ * - Fast KG & Boxes entry (Enter key on Price adds directly to cart)
+ * - Live Customer Search filter
+ * - Additional Charges (Full Access), Discount (all tiers), live Grand Total summary banner
  */
 public final class PosBillingPanel extends JPanel {
     private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -29,10 +29,10 @@ public final class PosBillingPanel extends JPanel {
     private JComboBox<BatchOption> batchCombo;
     private JComboBox<String> priceBasisCombo;
     private JTextField boxesField, weightField, priceField;
-    private JLabel liveLineLabel, cartSubtotalLabel, grandTotalLabel, balanceLabel, creditWarningLabel;
+    private JLabel liveLineLabel, cartSubtotalLabel, grandTotalLabel, breakdownLabel, balanceLabel, creditWarningLabel;
     private DefaultTableModel cartModel;
     private JTable cartTable;
-    private JTextField laborField, transportField, discountField, paidField, notesField;
+    private JTextField laborField, transportField, discountField, customerFilterField, paidField, notesField;
     private JComboBox<String> paymentModeCombo;
     private JComboBox<CustomerOption> customerCombo;
 
@@ -52,8 +52,8 @@ public final class PosBillingPanel extends JPanel {
 
     public PosBillingPanel(DataStore store) {
         this.store = store;
-        setLayout(new BorderLayout(10, 10));
-        setBorder(new EmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBorder(new EmptyBorder(14, 18, 14, 18));
         rebuild();
     }
 
@@ -65,11 +65,11 @@ public final class PosBillingPanel extends JPanel {
 
         // Top inline quick actions (Labor Payment + Settle Credit) — Full Access Only
         if (store.isFullAccess()) {
-            JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+            JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
             topBar.setOpaque(false);
-            JButton laborBtn = UiTheme.primaryButton(s.laborPayment());
+            JButton laborBtn = UiTheme.accentButton("+ " + s.laborPayment(), UiTheme.ACCENT_INDIGO);
             laborBtn.addActionListener(e -> openLaborPaymentDialog());
-            JButton settleBtn = UiTheme.secondaryButton(s.settleCredit());
+            JButton settleBtn = UiTheme.accentButton(s.settleCredit(), UiTheme.ACCENT_TEAL);
             settleBtn.addActionListener(e -> openSettleCreditDialog());
             topBar.add(laborBtn);
             topBar.add(settleBtn);
@@ -77,30 +77,35 @@ public final class PosBillingPanel extends JPanel {
         }
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-        split.setResizeWeight(0.55);
+        split.setResizeWeight(0.58);
+        split.setDividerSize(8);
+        split.setBorder(null);
         split.setOpaque(false);
 
         // LEFT: Batch Entry + Cart
-        JPanel left = new JPanel(new BorderLayout(10, 10));
+        JPanel left = new JPanel(new BorderLayout(12, 12));
         left.setOpaque(false);
 
         JPanel entryCard = UiTheme.cardPanel(dark);
         entryCard.setLayout(new GridBagLayout());
         GridBagConstraints gc = new GridBagConstraints();
-        gc.insets = new Insets(4, 4, 4, 4);
+        gc.insets = new Insets(4, 5, 4, 5);
         gc.fill = GridBagConstraints.HORIZONTAL;
         gc.weightx = 1.0;
 
         batchCombo = new JComboBox<>();
-        batchCombo.setFont(UiTheme.uiFont(Font.PLAIN, 13));
+        UiTheme.styleCombo(batchCombo, dark);
         refreshBatchCombo();
 
         priceBasisCombo = new JComboBox<>(new String[]{"Per Box", "Per KG"});
-        boxesField = new JTextField();
-        weightField = new JTextField();
-        priceField = new JTextField();
+        UiTheme.styleCombo(priceBasisCombo, dark);
+        boxesField = new JTextField(); UiTheme.styleField(boxesField, dark);
+        weightField = new JTextField(); UiTheme.styleField(weightField, dark);
+        priceField = new JTextField(); UiTheme.styleField(priceField, dark);
+        priceField.addActionListener(e -> addItemToCart());
+
         liveLineLabel = new JLabel(s.t("එකතුව", "Line Total") + ": Rs. 0.00");
-        liveLineLabel.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        liveLineLabel.setFont(UiTheme.uiFont(Font.BOLD, 15));
         liveLineLabel.setForeground(UiTheme.PRIMARY);
 
         DocumentListener liveCalc = simpleDocListener(this::updateLiveTotals);
@@ -119,7 +124,7 @@ public final class PosBillingPanel extends JPanel {
         int r = 0;
         gc.gridx = 0; gc.gridy = r; gc.gridwidth = 4;
         JLabel selLbl = new JLabel(s.t("තොගය තෝරන්න", "Select Stock Batch"));
-        selLbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        selLbl.setFont(UiTheme.uiFont(Font.BOLD, 15));
         selLbl.setForeground(UiTheme.text(dark));
         entryCard.add(selLbl, gc);
 
@@ -130,7 +135,7 @@ public final class PosBillingPanel extends JPanel {
         gc.gridx = 0; gc.gridy = r; entryCard.add(lbl("Price By", dark), gc);
         gc.gridx = 1; entryCard.add(lbl("Boxes", dark), gc);
         gc.gridx = 2; entryCard.add(lbl("Weight (Kg)", dark), gc);
-        gc.gridx = 3; entryCard.add(lbl("Unit Price (Rs.)", dark), gc);
+        gc.gridx = 3; entryCard.add(lbl("Unit Price (Rs.) [Enter]", dark), gc);
 
         r++;
         gc.gridx = 0; gc.gridy = r; entryCard.add(priceBasisCombo, gc);
@@ -150,10 +155,10 @@ public final class PosBillingPanel extends JPanel {
 
         // Cart Table
         JPanel cartCard = UiTheme.cardPanel(dark);
-        cartCard.setLayout(new BorderLayout(6, 6));
+        cartCard.setLayout(new BorderLayout(8, 8));
         JPanel cartHeader = new JPanel(new BorderLayout());
         cartHeader.setOpaque(false);
-        JLabel cartTitle = new JLabel(s.t("බිල් අයිතම", "Bill Items"));
+        JLabel cartTitle = new JLabel(s.t("බිල් අයිතම", "Bill Cart"));
         cartTitle.setFont(UiTheme.uiFont(Font.BOLD, 15));
         cartTitle.setForeground(UiTheme.text(dark));
         cartSubtotalLabel = new JLabel("Rs. 0.00");
@@ -167,11 +172,12 @@ public final class PosBillingPanel extends JPanel {
             @Override public boolean isCellEditable(int row, int col) { return false; }
         };
         cartTable = new JTable(cartModel);
-        cartTable.setRowHeight(26);
-        cartTable.setFont(UiTheme.uiFont(Font.PLAIN, 13));
-        cartCard.add(new JScrollPane(cartTable), BorderLayout.CENTER);
+        UiTheme.styleTable(cartTable, dark, 3, 4);
+        cartCard.add(UiTheme.styledScroll(cartTable, dark), BorderLayout.CENTER);
 
-        JButton removeBtn = UiTheme.secondaryButton(s.t("තෝරාගත් අයිතමය ඉවත් කරන්න", "Remove Selected Item"));
+        JButton clearCartBtn = UiTheme.secondaryButton("Clear Cart", dark);
+        clearCartBtn.addActionListener(e -> { cart.clear(); refreshCartTable(); });
+        JButton removeBtn = UiTheme.dangerButton(s.t("ඉවත් කරන්න", "Remove Selected"));
         removeBtn.addActionListener(e -> {
             int row = cartTable.getSelectedRow();
             if (row >= 0 && row < cart.size()) {
@@ -179,35 +185,41 @@ public final class PosBillingPanel extends JPanel {
                 refreshCartTable();
             }
         });
-        JPanel cartFoot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel cartFoot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
         cartFoot.setOpaque(false);
+        cartFoot.add(clearCartBtn);
         cartFoot.add(removeBtn);
         cartCard.add(cartFoot, BorderLayout.SOUTH);
 
         left.add(cartCard, BorderLayout.CENTER);
 
-        // RIGHT: Charges, Discount, Customer, Payment & Submit
+        // RIGHT: Charges, Discount, Customer Search, Payment & Submit
         JPanel rightCard = UiTheme.cardPanel(dark);
         rightCard.setLayout(new GridBagLayout());
         GridBagConstraints rc = new GridBagConstraints();
-        rc.insets = new Insets(5, 5, 5, 5);
+        rc.insets = new Insets(4, 5, 4, 5);
         rc.fill = GridBagConstraints.HORIZONTAL;
         rc.weightx = 1.0;
 
-        laborField = new JTextField();
-        transportField = new JTextField();
-        discountField = new JTextField();
-        paidField = new JTextField();
-        notesField = new JTextField();
+        laborField = new JTextField(); UiTheme.styleField(laborField, dark);
+        transportField = new JTextField(); UiTheme.styleField(transportField, dark);
+        discountField = new JTextField(); UiTheme.styleField(discountField, dark);
+        customerFilterField = new JTextField(); UiTheme.styleField(customerFilterField, dark);
+        paidField = new JTextField(); UiTheme.styleField(paidField, dark);
+        notesField = new JTextField(); UiTheme.styleField(notesField, dark);
         paymentModeCombo = new JComboBox<>(new String[]{"Cash", "Credit", "Partial"});
+        UiTheme.styleCombo(paymentModeCombo, dark);
         customerCombo = new JComboBox<>();
-        refreshCustomerCombo();
+        UiTheme.styleCombo(customerCombo, dark);
+        refreshCustomerCombo("");
 
         DocumentListener payCalc = simpleDocListener(this::updateGrandTotals);
         laborField.getDocument().addDocumentListener(payCalc);
         transportField.getDocument().addDocumentListener(payCalc);
         discountField.getDocument().addDocumentListener(payCalc);
         paidField.getDocument().addDocumentListener(payCalc);
+        customerFilterField.getDocument().addDocumentListener(simpleDocListener(
+                () -> refreshCustomerCombo(customerFilterField.getText())));
         paymentModeCombo.addActionListener(e -> {
             paidField.setEnabled("Partial".equals(paymentModeCombo.getSelectedItem()));
             updateGrandTotals();
@@ -238,11 +250,22 @@ public final class PosBillingPanel extends JPanel {
         rr++; rc.gridy = rr;
         rightCard.add(discountField, rc);
 
+        // Grand Total Summary Banner
         rr++; rc.gridy = rr;
+        JPanel summaryBox = new UiTheme.RoundedCard(
+                dark ? new Color(0x13, 0x33, 0x22) : UiTheme.PRIMARY_SOFT,
+                UiTheme.PRIMARY, null, 12, new EmptyBorder(10, 14, 10, 14));
+        summaryBox.setLayout(new BoxLayout(summaryBox, BoxLayout.Y_AXIS));
+        breakdownLabel = new JLabel("Subtotal: Rs. 0.00");
+        breakdownLabel.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        breakdownLabel.setForeground(UiTheme.muted(dark));
         grandTotalLabel = new JLabel(s.t("මුළු එකතුව", "Grand Total") + ": Rs. 0.00");
-        grandTotalLabel.setFont(UiTheme.uiFont(Font.BOLD, 18));
-        grandTotalLabel.setForeground(UiTheme.PRIMARY);
-        rightCard.add(grandTotalLabel, rc);
+        grandTotalLabel.setFont(UiTheme.uiFont(Font.BOLD, 20));
+        grandTotalLabel.setForeground(dark ? new Color(0x86, 0xEF, 0xAC) : UiTheme.PRIMARY);
+        summaryBox.add(breakdownLabel);
+        summaryBox.add(Box.createVerticalStrut(2));
+        summaryBox.add(grandTotalLabel);
+        rightCard.add(summaryBox, rc);
 
         rr++; rc.gridy = rr;
         rightCard.add(lbl(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"), dark), rc);
@@ -250,7 +273,9 @@ public final class PosBillingPanel extends JPanel {
         rightCard.add(paymentModeCombo, rc);
 
         rr++; rc.gridy = rr;
-        rightCard.add(lbl(s.t("ගැනුම්කරු", "Customer"), dark), rc);
+        rightCard.add(lbl(s.t("ගැනුම්කරු සොයන්න", "Search & Select Customer"), dark), rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(customerFilterField, rc);
         rr++; rc.gridy = rr;
         rightCard.add(customerCombo, rc);
 
@@ -277,7 +302,7 @@ public final class PosBillingPanel extends JPanel {
         rightCard.add(notesField, rc);
 
         rr++; rc.gridy = rr; rc.gridwidth = 1;
-        JButton savePreviewBtn = UiTheme.secondaryButton(s.t("සුරැක බලන්න", "Save & Preview"));
+        JButton savePreviewBtn = UiTheme.secondaryButton(s.t("සුරැක බලන්න", "Save & Preview"), dark);
         savePreviewBtn.addActionListener(e -> submitSale(false));
         JButton savePrintBtn = UiTheme.primaryButton(s.t("සුරැක මුද්‍රණය", "Save & Print"));
         savePrintBtn.addActionListener(e -> submitSale(true));
@@ -288,10 +313,9 @@ public final class PosBillingPanel extends JPanel {
         rightCard.add(Box.createGlue(), rc);
 
         split.setLeftComponent(left);
-        split.setRightComponent(new JScrollPane(rightCard));
+        split.setRightComponent(UiTheme.styledScroll(rightCard, dark));
         add(split, BorderLayout.CENTER);
 
-        // Initialize controls state
         if (batchCombo.getItemCount() > 0) batchCombo.setSelectedIndex(0);
         refreshCartTable();
         revalidate();
@@ -309,11 +333,19 @@ public final class PosBillingPanel extends JPanel {
         }
     }
 
-    private void refreshCustomerCombo() {
+    private void refreshCustomerCombo(String filter) {
+        String q = filter == null ? "" : filter.trim().toLowerCase();
         customerCombo.removeAllItems();
-        customerCombo.addItem(new CustomerOption(null, store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer")));
+        if (q.isEmpty()) {
+            customerCombo.addItem(new CustomerOption(null, store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer")));
+        }
         for (Customer c : store.customers) {
-            customerCombo.addItem(new CustomerOption(c, c.displayLabel() + " — Bal: Rs. " + UiTheme.money(c.outstandingBalance)));
+            if (q.isEmpty()
+                    || c.name.toLowerCase().contains(q)
+                    || c.shopName.toLowerCase().contains(q)
+                    || c.phone.toLowerCase().contains(q)) {
+                customerCombo.addItem(new CustomerOption(c, c.displayLabel() + " — Bal: Rs. " + UiTheme.money(c.outstandingBalance)));
+            }
         }
     }
 
@@ -429,8 +461,19 @@ public final class PosBillingPanel extends JPanel {
     }
 
     private void updateGrandTotals() {
+        double sub = 0;
+        for (SaleItem it : cart) sub += it.lineTotal;
+        double labor = store.isFullAccess() ? Math.max(0, parseDouble(laborField.getText())) : 0.0;
+        double transport = store.isFullAccess() ? Math.max(0, parseDouble(transportField.getText())) : 0.0;
+        double disc = Math.max(0, Math.min(sub + labor + transport, parseDouble(discountField.getText())));
         double total = computeGrandTotal();
+
+        StringBuilder bd = new StringBuilder("Items: Rs. " + UiTheme.money(sub));
+        if (labor + transport > 0) bd.append("  + Charges: Rs. ").append(UiTheme.money(labor + transport));
+        if (disc > 0) bd.append("  - Disc: Rs. ").append(UiTheme.money(disc));
+        breakdownLabel.setText(bd.toString());
         grandTotalLabel.setText(store.strings().t("මුළු එකතුව", "Grand Total") + ": Rs. " + UiTheme.money(total));
+
         String mode = String.valueOf(paymentModeCombo.getSelectedItem());
         double bal = 0;
         if ("Credit".equals(mode)) bal = total;
@@ -497,11 +540,12 @@ public final class PosBillingPanel extends JPanel {
             laborField.setText("");
             transportField.setText("");
             discountField.setText("");
+            customerFilterField.setText("");
             paidField.setText("");
             notesField.setText("");
             paymentModeCombo.setSelectedIndex(0);
             refreshBatchCombo();
-            refreshCustomerCombo();
+            refreshCustomerCombo("");
             refreshCartTable();
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
@@ -511,37 +555,31 @@ public final class PosBillingPanel extends JPanel {
     private void openLaborPaymentDialog() {
         Strings s = store.strings();
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborPayment(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(420, 290);
+        dlg.setSize(440, 310);
         dlg.setLocationRelativeTo(this);
         dlg.setLayout(new BorderLayout(8, 8));
 
         JPanel top = new JPanel(new BorderLayout());
-        top.setBorder(new EmptyBorder(10, 14, 0, 14));
+        top.setBorder(new EmptyBorder(12, 16, 4, 16));
         JLabel hdr = new JLabel(s.laborPayment());
         hdr.setFont(UiTheme.uiFont(Font.BOLD, 16));
         JButton histBtn = UiTheme.secondaryButton(s.history() + " (" + store.laborPayments.size() + ")");
-        histBtn.addActionListener(e -> {
-            dlg.dispose();
-            openLaborHistoryDialog();
-        });
+        histBtn.addActionListener(e -> { dlg.dispose(); openLaborHistoryDialog(); });
         top.add(hdr, BorderLayout.WEST);
         top.add(histBtn, BorderLayout.EAST);
         dlg.add(top, BorderLayout.NORTH);
 
         JPanel form = new JPanel(new GridLayout(6, 1, 4, 4));
-        form.setBorder(new EmptyBorder(10, 14, 10, 14));
-        JTextField workerF = new JTextField();
-        JTextField amtF = new JTextField();
-        JTextField notesF = new JTextField();
-        form.add(new JLabel("Worker Name / Description"));
-        form.add(workerF);
-        form.add(new JLabel("Amount (Rs.)"));
-        form.add(amtF);
-        form.add(new JLabel("Notes"));
-        form.add(notesF);
+        form.setBorder(new EmptyBorder(8, 16, 8, 16));
+        JTextField workerF = new JTextField(); UiTheme.styleField(workerF, false);
+        JTextField amtF = new JTextField(); UiTheme.styleField(amtF, false);
+        JTextField notesF = new JTextField(); UiTheme.styleField(notesF, false);
+        form.add(new JLabel("Worker Name / Description")); form.add(workerF);
+        form.add(new JLabel("Amount (Rs.)")); form.add(amtF);
+        form.add(new JLabel("Notes")); form.add(notesF);
         dlg.add(form, BorderLayout.CENTER);
 
-        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
         JButton cancel = UiTheme.secondaryButton(s.cancel());
         cancel.addActionListener(e -> dlg.dispose());
         JButton save = UiTheme.primaryButton(s.save());
@@ -562,7 +600,7 @@ public final class PosBillingPanel extends JPanel {
     private void openLaborHistoryDialog() {
         Strings s = store.strings();
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborHistory(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(580, 420);
+        dlg.setSize(620, 440);
         dlg.setLocationRelativeTo(this);
         dlg.setLayout(new BorderLayout(8, 8));
 
@@ -573,10 +611,10 @@ public final class PosBillingPanel extends JPanel {
             tm.addRow(new Object[]{lp.voucherNo, lp.workerName, DT_FMT.format(Models.parseIso(lp.paidAt)), UiTheme.money(lp.amount), lp.notes});
         }
         JTable table = new JTable(tm);
-        table.setRowHeight(26);
-        dlg.add(new JScrollPane(table), BorderLayout.CENTER);
+        UiTheme.styleTable(table, false, 3);
+        dlg.add(UiTheme.styledScroll(table, false), BorderLayout.CENTER);
 
-        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
         JButton printBtn = UiTheme.primaryButton(s.print());
         printBtn.addActionListener(e -> {
             int row = table.getSelectedRow();
@@ -596,9 +634,7 @@ public final class PosBillingPanel extends JPanel {
     private void openSettleCreditDialog() {
         Strings s = store.strings();
         List<Customer> debtors = new ArrayList<>();
-        for (Customer c : store.customers) {
-            if (c.outstandingBalance > 0.01) debtors.add(c);
-        }
+        for (Customer c : store.customers) if (c.outstandingBalance > 0.01) debtors.add(c);
         if (debtors.isEmpty()) {
             JOptionPane.showMessageDialog(this, "No customers with outstanding credit.");
             return;
@@ -617,12 +653,9 @@ public final class PosBillingPanel extends JPanel {
         });
 
         JPanel form = new JPanel(new GridLayout(6, 1, 4, 4));
-        form.add(new JLabel("Customer"));
-        form.add(cb);
-        form.add(new JLabel("Paid Amount (Rs.)"));
-        form.add(amtF);
-        form.add(new JLabel("Notes"));
-        form.add(notesF);
+        form.add(new JLabel("Customer")); form.add(cb);
+        form.add(new JLabel("Paid Amount (Rs.)")); form.add(amtF);
+        form.add(new JLabel("Notes")); form.add(notesF);
 
         int ok = JOptionPane.showConfirmDialog(this, form, s.settleCredit(), JOptionPane.OK_CANCEL_OPTION);
         if (ok == JOptionPane.OK_OPTION) {
@@ -638,7 +671,7 @@ public final class PosBillingPanel extends JPanel {
 
     private static JLabel lbl(String text, boolean dark) {
         JLabel l = new JLabel(text);
-        l.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        l.setFont(UiTheme.uiFont(Font.BOLD, 12));
         l.setForeground(UiTheme.muted(dark));
         return l;
     }

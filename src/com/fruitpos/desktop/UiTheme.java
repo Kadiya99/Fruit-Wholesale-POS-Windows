@@ -1,20 +1,28 @@
 package com.fruitpos.desktop;
 
 import javax.swing.*;
+import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.JTableHeader;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.text.DecimalFormat;
 
 /**
- * Shared modern styling, Day/Night palette, formatting, and Full-Access gate dialogs.
+ * Modern Material-inspired desktop theme with custom anti-aliased rounded buttons,
+ * elevated cards, status pill renderers, and full Day / Night mode styling.
  */
 public final class UiTheme {
-    public static final Color PRIMARY = new Color(0x1B, 0x7F, 0x4B);
-    public static final Color PRIMARY_DARK = new Color(0x14, 0x62, 0x3A);
+    public static final Color PRIMARY = new Color(0x16, 0x7A, 0x48);
+    public static final Color PRIMARY_HOVER = new Color(0x12, 0x65, 0x3B);
+    public static final Color PRIMARY_SOFT = new Color(0xE6, 0xF4, 0xEC);
+    public static final Color ACCENT_TEAL = new Color(0x0D, 0x94, 0x88);
     public static final Color ACCENT_AMBER = new Color(0xD9, 0x77, 0x06);
-    public static final Color ACCENT_BLUE = new Color(0x1D, 0x4E, 0xD8);
+    public static final Color ACCENT_BLUE = new Color(0x25, 0x63, 0xEB);
     public static final Color ACCENT_RED = new Color(0xDC, 0x26, 0x26);
-    public static final Color ACCENT_INDIGO = new Color(0x43, 0x38, 0xCA);
+    public static final Color ACCENT_INDIGO = new Color(0x4F, 0x46, 0xE5);
 
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0.00");
 
@@ -22,42 +30,242 @@ public final class UiTheme {
 
     public static String money(double v) { return MONEY.format(v); }
 
-    public static Color bg(boolean dark) { return dark ? new Color(0x14, 0x18, 0x16) : new Color(0xF4, 0xF7, 0xF5); }
-    public static Color card(boolean dark) { return dark ? new Color(0x1E, 0x24, 0x21) : Color.WHITE; }
-    public static Color border(boolean dark) { return dark ? new Color(0x32, 0x3D, 0x37) : new Color(0xDC, 0xE3, 0xDF); }
-    public static Color text(boolean dark) { return dark ? new Color(0xEE, 0xF4, 0xF0) : new Color(0x1A, 0x22, 0x1D); }
-    public static Color muted(boolean dark) { return dark ? new Color(0x9C, 0xAC, 0xA2) : new Color(0x5C, 0x6B, 0x62); }
+    public static Color bg(boolean dark) { return dark ? new Color(0x0F, 0x14, 0x12) : new Color(0xF1, 0xF5, 0xF3); }
+    public static Color sidebarBg(boolean dark) { return dark ? new Color(0x14, 0x1C, 0x18) : new Color(0x11, 0x4B, 0x2F); }
+    public static Color sidebarHover(boolean dark) { return dark ? new Color(0x1E, 0x2B, 0x24) : new Color(0x19, 0x60, 0x3D); }
+    public static Color sidebarActive(boolean dark) { return dark ? new Color(0x1D, 0x6F, 0x44) : new Color(0x22, 0x7E, 0x50); }
+    public static Color card(boolean dark) { return dark ? new Color(0x18, 0x20, 0x1C) : Color.WHITE; }
+    public static Color cardAlt(boolean dark) { return dark ? new Color(0x1E, 0x28, 0x23) : new Color(0xF7, 0xFA, 0xF8); }
+    public static Color inputBg(boolean dark) { return dark ? new Color(0x22, 0x2D, 0x27) : Color.WHITE; }
+    public static Color border(boolean dark) { return dark ? new Color(0x2E, 0x3C, 0x34) : new Color(0xD8, 0xE2, 0xDC); }
+    public static Color text(boolean dark) { return dark ? new Color(0xEE, 0xF5, 0xF1) : new Color(0x16, 0x20, 0x1B); }
+    public static Color muted(boolean dark) { return dark ? new Color(0x97, 0xA9, 0x9F) : new Color(0x5A, 0x6B, 0x62); }
 
     public static Font uiFont(int style, int size) {
-        // Nirmala UI renders both Sinhala Unicode and English cleanly on Windows
         return new Font("Nirmala UI", style, size);
     }
 
+    public static Font monoFont(int style, int size) {
+        return new Font("Consolas", style, size);
+    }
+
+    /** Custom painted rounded button that looks sharp regardless of OS Look & Feel. */
+    public static final class RoundedButton extends JButton {
+        private Color fillColor;
+        private Color hoverColor;
+        private Color borderColor;
+        private boolean hovered = false;
+        private final int radius;
+
+        public RoundedButton(String text, Color fill, Color hover, Color fg, Color border, int radius) {
+            super(text);
+            this.fillColor = fill;
+            this.hoverColor = hover;
+            this.borderColor = border;
+            this.radius = radius;
+            setForeground(fg);
+            setFont(uiFont(Font.BOLD, 13));
+            setFocusPainted(false);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setBorder(new EmptyBorder(8, 16, 8, 16));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+            });
+        }
+
+        public void setPalette(Color fill, Color hover, Color fg, Color border) {
+            this.fillColor = fill;
+            this.hoverColor = hover;
+            this.borderColor = border;
+            setForeground(fg);
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Color bg = !isEnabled()
+                    ? new Color(0x9C, 0xA3, 0xAF, 120)
+                    : (hovered ? hoverColor : fillColor);
+            g2.setColor(bg);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            if (borderColor != null) {
+                g2.setColor(borderColor);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            }
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    /** Custom anti-aliased rounded card panel with subtle border & optional left accent stripe. */
+    public static final class RoundedCard extends JPanel {
+        private final Color fillColor;
+        private final Color borderColor;
+        private final Color accentStripe;
+        private final int radius;
+
+        public RoundedCard(boolean dark) {
+            this(card(dark), border(dark), null, 14, new EmptyBorder(14, 16, 14, 16));
+        }
+
+        public RoundedCard(boolean dark, Color accentStripe) {
+            this(card(dark), border(dark), accentStripe, 14, new EmptyBorder(14, 18, 14, 16));
+        }
+
+        public RoundedCard(Color fill, Color border, Color accentStripe, int radius, Border padding) {
+            this.fillColor = fill;
+            this.borderColor = border;
+            this.accentStripe = accentStripe;
+            this.radius = radius;
+            setOpaque(false);
+            setBorder(padding);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(fillColor);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            if (accentStripe != null) {
+                g2.setColor(accentStripe);
+                g2.fillRoundRect(0, 0, 5, getHeight() - 1, 5, 5);
+            }
+            g2.setColor(borderColor);
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
     public static JButton primaryButton(String text) {
-        JButton b = new JButton(text);
-        b.setBackground(PRIMARY);
-        b.setForeground(Color.WHITE);
-        b.setFocusPainted(false);
-        b.setFont(uiFont(Font.BOLD, 13));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return b;
+        return new RoundedButton(text, PRIMARY, PRIMARY_HOVER, Color.WHITE, null, 10);
+    }
+
+    public static JButton accentButton(String text, Color color) {
+        return new RoundedButton(text, color, color.darker(), Color.WHITE, null, 10);
     }
 
     public static JButton secondaryButton(String text) {
-        JButton b = new JButton(text);
-        b.setFocusPainted(false);
-        b.setFont(uiFont(Font.PLAIN, 13));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return b;
+        return secondaryButton(text, false);
+    }
+
+    public static JButton secondaryButton(String text, boolean dark) {
+        Color fill = dark ? new Color(0x23, 0x2F, 0x29) : new Color(0xF8, 0xFA, 0xF9);
+        Color hov = dark ? new Color(0x2D, 0x3D, 0x35) : new Color(0xE8, 0xF0, 0xEC);
+        return new RoundedButton(text, fill, hov, text(dark), border(dark), 10);
+    }
+
+    public static JButton dangerButton(String text) {
+        return new RoundedButton(text, ACCENT_RED, ACCENT_RED.darker(), Color.WHITE, null, 10);
     }
 
     public static JPanel cardPanel(boolean dark) {
-        JPanel p = new JPanel();
-        p.setBackground(card(dark));
-        p.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(border(dark), 1),
-                new EmptyBorder(12, 14, 12, 14)));
-        return p;
+        return new RoundedCard(dark);
+    }
+
+    public static JPanel accentCardPanel(boolean dark, Color accent) {
+        return new RoundedCard(dark, accent);
+    }
+
+    public static JLabel pillBadge(String text, Color bg, Color fg) {
+        JLabel l = new JLabel(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(bg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        l.setFont(uiFont(Font.BOLD, 11));
+        l.setForeground(fg);
+        l.setOpaque(false);
+        l.setBorder(new EmptyBorder(3, 10, 3, 10));
+        return l;
+    }
+
+    public static void styleField(JTextField f, boolean dark) {
+        f.setFont(uiFont(Font.PLAIN, 13));
+        f.setBackground(inputBg(dark));
+        f.setForeground(text(dark));
+        f.setCaretColor(text(dark));
+        f.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(border(dark), 1, true),
+                new EmptyBorder(6, 10, 6, 10)));
+    }
+
+    public static void styleCombo(JComboBox<?> cb, boolean dark) {
+        cb.setFont(uiFont(Font.PLAIN, 13));
+        cb.setBackground(inputBg(dark));
+        cb.setForeground(text(dark));
+    }
+
+    public static JScrollPane styledScroll(JComponent view, boolean dark) {
+        JScrollPane sp = new JScrollPane(view);
+        sp.setBorder(BorderFactory.createLineBorder(border(dark), 1));
+        sp.getViewport().setBackground(card(dark));
+        sp.getVerticalScrollBar().setUnitIncrement(16);
+        return sp;
+    }
+
+    /** Applies modern spacing, zebra striping, header styling, and colored status cells to JTable. */
+    public static void styleTable(JTable table, boolean dark, int... rightAlignCols) {
+        table.setRowHeight(34);
+        table.setFont(uiFont(Font.PLAIN, 13));
+        table.setBackground(card(dark));
+        table.setForeground(text(dark));
+        table.setGridColor(border(dark));
+        table.setShowHorizontalLines(true);
+        table.setShowVerticalLines(false);
+        table.setIntercellSpacing(new Dimension(0, 1));
+        table.setSelectionBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
+        table.setSelectionForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
+
+        JTableHeader hdr = table.getTableHeader();
+        hdr.setFont(uiFont(Font.BOLD, 12));
+        hdr.setPreferredSize(new Dimension(hdr.getPreferredSize().width, 36));
+        hdr.setBackground(cardAlt(dark));
+        hdr.setForeground(muted(dark));
+        hdr.setReorderingAllowed(false);
+
+        java.util.Set<Integer> rightCols = new java.util.HashSet<>();
+        for (int c : rightAlignCols) rightCols.add(c);
+
+        table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object val, boolean isSelected, boolean hasFocus, int row, int col) {
+                JLabel cell = (JLabel) super.getTableCellRendererComponent(t, val, isSelected, hasFocus, row, col);
+                cell.setBorder(new EmptyBorder(0, 10, 0, 10));
+                cell.setHorizontalAlignment(rightCols.contains(col) ? SwingConstants.RIGHT : SwingConstants.LEFT);
+                if (!isSelected) {
+                    cell.setBackground(row % 2 == 0 ? card(dark) : cardAlt(dark));
+                    String txt = val == null ? "" : val.toString();
+                    if (txt.startsWith("Due:")) {
+                        cell.setForeground(ACCENT_AMBER);
+                        cell.setFont(uiFont(Font.BOLD, 13));
+                    } else if ("Settled".equals(txt) || "Paid".equals(txt)) {
+                        cell.setForeground(PRIMARY);
+                        cell.setFont(uiFont(Font.BOLD, 13));
+                    } else if (txt.contains("Purchased") || txt.contains("මිලදී ගත්")) {
+                        cell.setForeground(ACCENT_INDIGO);
+                        cell.setFont(uiFont(Font.BOLD, 12));
+                    } else {
+                        cell.setForeground(text(dark));
+                        cell.setFont(uiFont(rightCols.contains(col) ? Font.BOLD : Font.PLAIN, 13));
+                    }
+                }
+                return cell;
+            }
+        });
     }
 
     public static void showFullAccessRequired(Component parent, DataStore store, String featureName, Runnable onActivated) {
@@ -86,13 +294,16 @@ public final class UiTheme {
         JPanel outer = new JPanel(new GridBagLayout());
         outer.setBackground(bg(dark));
 
-        JPanel box = cardPanel(dark);
+        JPanel box = accentCardPanel(dark, ACCENT_AMBER);
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
-        box.setPreferredSize(new Dimension(440, 220));
+        box.setPreferredSize(new Dimension(460, 240));
 
-        JLabel title = new JLabel(featureTitle + "  [Full Access]");
-        title.setFont(uiFont(Font.BOLD, 18));
-        title.setForeground(ACCENT_AMBER);
+        JLabel badge = pillBadge("FULL ACCESS ONLY", new Color(0xFE, 0xF3, 0xC7), new Color(0x92, 0x40, 0x0E));
+        badge.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel title = new JLabel(featureTitle);
+        title.setFont(uiFont(Font.BOLD, 20));
+        title.setForeground(text(dark));
         title.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JTextArea desc = new JTextArea(s.fullAccessRequired());
@@ -101,18 +312,20 @@ public final class UiTheme {
         desc.setEditable(false);
         desc.setOpaque(false);
         desc.setFont(uiFont(Font.PLAIN, 13));
-        desc.setForeground(text(dark));
-        desc.setMaximumSize(new Dimension(390, 90));
+        desc.setForeground(muted(dark));
+        desc.setMaximumSize(new Dimension(400, 80));
 
-        JButton btn = primaryButton(s.t("Full Access සක්‍රීය කරන්න", "Activate Full Access"));
+        JButton btn = accentButton(s.t("Full Access සක්‍රීය කරන්න", "Activate Full Access"), ACCENT_AMBER);
         btn.setAlignmentX(Component.CENTER_ALIGNMENT);
         btn.addActionListener(e -> showFullAccessRequired(outer, store, featureTitle, onActivated));
 
-        box.add(Box.createVerticalStrut(12));
+        box.add(Box.createVerticalStrut(10));
+        box.add(badge);
+        box.add(Box.createVerticalStrut(10));
         box.add(title);
-        box.add(Box.createVerticalStrut(14));
+        box.add(Box.createVerticalStrut(10));
         box.add(desc);
-        box.add(Box.createVerticalStrut(16));
+        box.add(Box.createVerticalStrut(14));
         box.add(btn);
 
         outer.add(box);

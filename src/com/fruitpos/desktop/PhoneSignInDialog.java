@@ -3,6 +3,7 @@ package com.fruitpos.desktop;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 
 /**
@@ -18,43 +19,75 @@ public final class PhoneSignInDialog extends JDialog {
     public PhoneSignInDialog(Window owner, DataStore store, boolean openedFromSettings) {
         super(owner, store.strings().t("දුරකථන අංකයෙන් පිවිසෙන්න", "Phone Sign-In & License"),
                 ModalityType.APPLICATION_MODAL);
-        setSize(520, 510);
+        setSize(560, 560);
         setLocationRelativeTo(owner);
         setDefaultCloseOperation(openedFromSettings ? DISPOSE_ON_CLOSE : DO_NOTHING_ON_CLOSE);
 
+        boolean dark = store.settings.darkMode;
         Strings s = store.strings();
+
         JPanel root = new JPanel();
         root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
-        root.setBorder(new EmptyBorder(16, 18, 16, 18));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(18, 20, 18, 20));
 
-        JLabel title = new JLabel(s.appTitle() + "  (Windows v" + Models.APP_VERSION + ")");
-        title.setFont(UiTheme.uiFont(Font.BOLD, 18));
-        title.setForeground(UiTheme.PRIMARY);
-        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // Header banner card
+        JPanel headerCard = UiTheme.accentCardPanel(dark, store.isFullAccess() ? UiTheme.PRIMARY : UiTheme.ACCENT_AMBER);
+        headerCard.setLayout(new BoxLayout(headerCard, BoxLayout.Y_AXIS));
+        headerCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        headerCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
 
-        JLabel planLbl = new JLabel("Current Plan: " + (store.isFullAccess()
-                ? "Full Access (Valid until " + store.license.expiryDate + ", " + store.license.daysRemaining + " days left)"
-                : (store.license.isExpired() ? "License Expired" : "Free Tier")));
-        planLbl.setFont(UiTheme.uiFont(Font.BOLD, 13));
-        planLbl.setForeground(store.isFullAccess() ? UiTheme.PRIMARY : UiTheme.ACCENT_AMBER);
+        JPanel hRow = new JPanel(new BorderLayout(8, 0));
+        hRow.setOpaque(false);
+        hRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel title = new JLabel(s.appTitle() + "  •  Windows v" + Models.APP_VERSION);
+        title.setFont(UiTheme.uiFont(Font.BOLD, 17));
+        title.setForeground(UiTheme.text(dark));
+        JLabel badge = store.isFullAccess()
+                ? UiTheme.pillBadge("FULL ACCESS", dark ? new Color(0x1B, 0x3A, 0x29) : UiTheme.PRIMARY_SOFT, UiTheme.PRIMARY)
+                : UiTheme.pillBadge(store.license.isExpired() ? "EXPIRED" : "FREE TIER",
+                        new Color(0xFE, 0xF3, 0xC7), new Color(0x92, 0x40, 0x0E));
+        hRow.add(title, BorderLayout.WEST);
+        hRow.add(badge, BorderLayout.EAST);
+
+        JLabel planLbl = new JLabel(store.isFullAccess()
+                ? "Valid until " + store.license.expiryDate + " (" + store.license.daysRemaining + " days remaining)"
+                : (store.license.isExpired()
+                        ? "Your 365-day license has expired. Renew below or continue in Free Tier."
+                        : "Enter a license key for Full Access, or leave empty to continue in Free Tier."));
+        planLbl.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        planLbl.setForeground(UiTheme.muted(dark));
         planLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
+        headerCard.add(hRow);
+        headerCard.add(Box.createVerticalStrut(6));
+        headerCard.add(planLbl);
+
         // Device ID Card
-        JPanel idBox = new JPanel(new BorderLayout(8, 6));
-        idBox.setBorder(BorderFactory.createTitledBorder("Unique Device ID (Send via SMS to " + LicenseEngine.LICENSE_SMS_NUMBER + ")"));
-        idBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 115));
+        JPanel idBox = UiTheme.cardPanel(dark);
+        idBox.setLayout(new BoxLayout(idBox, BoxLayout.Y_AXIS));
+        idBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 130));
         idBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel idTitle = new JLabel("Unique Device ID (Send via SMS to " + LicenseEngine.LICENSE_SMS_NUMBER + ")");
+        idTitle.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        idTitle.setForeground(UiTheme.muted(dark));
+        idTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JTextField idField = new JTextField(store.deviceId);
         idField.setEditable(false);
-        idField.setFont(new Font("Consolas", Font.BOLD, 16));
-        JButton copyBtn = UiTheme.secondaryButton("Copy ID");
+        UiTheme.styleField(idField, dark);
+        idField.setFont(UiTheme.monoFont(Font.BOLD, 16));
+        JButton copyBtn = UiTheme.accentButton("Copy ID", UiTheme.ACCENT_TEAL);
         copyBtn.addActionListener(e -> {
             Toolkit.getDefaultToolkit().getSystemClipboard()
                     .setContents(new StringSelection(store.deviceId), null);
             JOptionPane.showMessageDialog(this, "Device ID copied: " + store.deviceId);
         });
         JPanel idRow = new JPanel(new BorderLayout(8, 0));
+        idRow.setOpaque(false);
+        idRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        idRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
         idRow.add(idField, BorderLayout.CENTER);
         idRow.add(copyBtn, BorderLayout.EAST);
 
@@ -62,37 +95,78 @@ public final class PhoneSignInDialog extends JDialog {
                 "<html>Send this Device ID via SMS to <b>" + LicenseEngine.LICENSE_SMS_NUMBER
                         + "</b> to receive your 365-day annual license key.</html>");
         smsInstr.setFont(UiTheme.uiFont(Font.PLAIN, 12));
-        idBox.add(idRow, BorderLayout.NORTH);
-        idBox.add(smsInstr, BorderLayout.CENTER);
+        smsInstr.setForeground(UiTheme.muted(dark));
+        smsInstr.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        // Phone + License Form
-        JPanel form = new JPanel(new GridLayout(0, 1, 6, 6));
-        form.setAlignmentX(Component.LEFT_ALIGNMENT);
-        form.setMaximumSize(new Dimension(Integer.MAX_VALUE, 200));
+        idBox.add(idTitle);
+        idBox.add(Box.createVerticalStrut(6));
+        idBox.add(idRow);
+        idBox.add(Box.createVerticalStrut(8));
+        idBox.add(smsInstr);
+
+        // Phone + License Form Card
+        JPanel formCard = UiTheme.cardPanel(dark);
+        formCard.setLayout(new BoxLayout(formCard, BoxLayout.Y_AXIS));
+        formCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel phoneLbl = new JLabel("Your Phone Number (e.g. 077 123 4567):");
+        phoneLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        phoneLbl.setForeground(UiTheme.muted(dark));
+        phoneLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JTextField phoneF = new JTextField(store.settings.signedInPhone);
+        UiTheme.styleField(phoneF, dark);
         phoneF.setFont(UiTheme.uiFont(Font.PLAIN, 14));
+        phoneF.setAlignmentX(Component.LEFT_ALIGNMENT);
+        phoneF.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+
+        JLabel keyLbl = new JLabel("License Key (YYYYMMDD-SIGNATURE — leave empty for Free Tier):");
+        keyLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        keyLbl.setForeground(UiTheme.muted(dark));
+        keyLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+
         JTextField keyF = new JTextField(store.settings.licenseKey);
-        keyF.setFont(new Font("Consolas", Font.PLAIN, 14));
+        UiTheme.styleField(keyF, dark);
+        keyF.setFont(UiTheme.monoFont(Font.PLAIN, 14));
+
+        JButton pasteBtn = UiTheme.secondaryButton("Paste Key", dark);
+        pasteBtn.addActionListener(e -> {
+            try {
+                Object data = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
+                if (data != null) keyF.setText(data.toString().trim());
+            } catch (Exception ignored) {}
+        });
+        JPanel keyRow = new JPanel(new BorderLayout(8, 0));
+        keyRow.setOpaque(false);
+        keyRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        keyRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+        keyRow.add(keyF, BorderLayout.CENTER);
+        keyRow.add(pasteBtn, BorderLayout.EAST);
 
         JLabel errorLbl = new JLabel(" ");
         errorLbl.setForeground(UiTheme.ACCENT_RED);
         errorLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        errorLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        form.add(new JLabel("Your Phone Number (e.g. 077 123 4567):"));
-        form.add(phoneF);
-        form.add(new JLabel("License Key (YYYYMMDD-SIGNATURE — leave empty for Free Tier):"));
-        form.add(keyF);
-        form.add(errorLbl);
+        formCard.add(phoneLbl);
+        formCard.add(Box.createVerticalStrut(4));
+        formCard.add(phoneF);
+        formCard.add(Box.createVerticalStrut(12));
+        formCard.add(keyLbl);
+        formCard.add(Box.createVerticalStrut(4));
+        formCard.add(keyRow);
+        formCard.add(Box.createVerticalStrut(8));
+        formCard.add(errorLbl);
 
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        btnRow.setOpaque(false);
         btnRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         if (openedFromSettings) {
-            JButton cancelBtn = UiTheme.secondaryButton(s.cancel());
+            JButton cancelBtn = UiTheme.secondaryButton(s.cancel(), dark);
             cancelBtn.addActionListener(e -> dispose());
             btnRow.add(cancelBtn);
         } else {
-            JButton exitBtn = UiTheme.secondaryButton("Exit");
+            JButton exitBtn = UiTheme.secondaryButton("Exit", dark);
             exitBtn.addActionListener(e -> System.exit(0));
             btnRow.add(exitBtn);
         }
@@ -120,17 +194,15 @@ public final class PhoneSignInDialog extends JDialog {
         });
         btnRow.add(contBtn);
 
-        root.add(title);
-        root.add(Box.createVerticalStrut(6));
-        root.add(planLbl);
+        root.add(headerCard);
         root.add(Box.createVerticalStrut(12));
         root.add(idBox);
         root.add(Box.createVerticalStrut(12));
-        root.add(form);
-        root.add(Box.createVerticalStrut(12));
+        root.add(formCard);
+        root.add(Box.createVerticalStrut(14));
         root.add(btnRow);
 
-        add(root);
+        setContentPane(root);
     }
 
     public boolean isCompleted() { return completed; }
