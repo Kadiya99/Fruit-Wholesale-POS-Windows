@@ -78,9 +78,8 @@ public final class PosBillingPanel extends JPanel {
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
         split.setResizeWeight(0.58);
-        split.setDividerSize(8);
-        split.setBorder(null);
-        split.setOpaque(false);
+        split.setDividerSize(10);
+        UiTheme.styleSplitPane(split, dark);
 
         // LEFT: Batch Entry + Cart
         JPanel left = new JPanel(new BorderLayout(12, 12));

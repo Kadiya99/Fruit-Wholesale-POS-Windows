@@ -3,6 +3,11 @@ package com.fruitpos.desktop;
 import javax.swing.*;
 import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import javax.swing.plaf.basic.BasicComboBoxUI;
+import javax.swing.plaf.basic.BasicComboPopup;
+import javax.swing.plaf.basic.BasicSplitPaneDivider;
+import javax.swing.plaf.basic.BasicSplitPaneUI;
+import javax.swing.plaf.basic.ComboPopup;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import java.awt.*;
@@ -207,6 +212,99 @@ public final class UiTheme {
         cb.setFont(uiFont(Font.PLAIN, 13));
         cb.setBackground(inputBg(dark));
         cb.setForeground(text(dark));
+        cb.setOpaque(true);
+        cb.setBorder(BorderFactory.createLineBorder(border(dark), 1, true));
+
+        // Override Windows L&F native white combo painting so Dark Mode text is always crisp & readable
+        cb.setUI(new BasicComboBoxUI() {
+            @Override
+            protected JButton createArrowButton() {
+                JButton btn = new JButton("\u25BE") {
+                    @Override
+                    protected void paintComponent(Graphics g) {
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setColor(inputBg(dark));
+                        g2.fillRect(0, 0, getWidth(), getHeight());
+                        g2.dispose();
+                        super.paintComponent(g);
+                    }
+                };
+                btn.setFont(uiFont(Font.BOLD, 12));
+                btn.setForeground(muted(dark));
+                btn.setBackground(inputBg(dark));
+                btn.setBorder(new EmptyBorder(0, 6, 0, 8));
+                btn.setFocusPainted(false);
+                btn.setContentAreaFilled(false);
+                btn.setOpaque(false);
+                btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                return btn;
+            }
+
+            @Override
+            public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean hasFocus) {
+                g.setColor(inputBg(dark));
+                g.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+            }
+
+            @Override
+            protected ComboPopup createPopup() {
+                BasicComboPopup popup = new BasicComboPopup(comboBox) {
+                    @Override
+                    protected JScrollPane createScroller() {
+                        JScrollPane sc = super.createScroller();
+                        sc.getViewport().setBackground(card(dark));
+                        sc.setBorder(BorderFactory.createLineBorder(border(dark), 1));
+                        return sc;
+                    }
+                };
+                popup.setBorder(BorderFactory.createLineBorder(border(dark), 1));
+                popup.getList().setBackground(card(dark));
+                popup.getList().setForeground(text(dark));
+                popup.getList().setSelectionBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
+                popup.getList().setSelectionForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
+                return popup;
+            }
+        });
+
+        cb.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                JLabel l = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                l.setFont(uiFont(Font.PLAIN, 13));
+                l.setOpaque(true);
+                l.setBorder(new EmptyBorder(5, 10, 5, 10));
+                if (!cb.isEnabled() && index == -1) {
+                    l.setBackground(cardAlt(dark));
+                    l.setForeground(muted(dark));
+                } else if (isSelected && index >= 0) {
+                    l.setBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
+                    l.setForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
+                } else {
+                    l.setBackground(index == -1 ? inputBg(dark) : card(dark));
+                    l.setForeground(text(dark));
+                }
+                return l;
+            }
+        });
+    }
+
+    /** Styles JSplitPane divider to blend seamlessly with the current Day / Night background. */
+    public static void styleSplitPane(JSplitPane sp, boolean dark) {
+        sp.setBorder(null);
+        sp.setOpaque(false);
+        sp.setBackground(bg(dark));
+        sp.setUI(new BasicSplitPaneUI() {
+            @Override
+            public BasicSplitPaneDivider createDefaultDivider() {
+                return new BasicSplitPaneDivider(this) {
+                    @Override
+                    public void paint(Graphics g) {
+                        g.setColor(bg(dark));
+                        g.fillRect(0, 0, getWidth(), getHeight());
+                    }
+                };
+            }
+        });
     }
 
     public static JScrollPane styledScroll(JComponent view, boolean dark) {
@@ -230,15 +328,30 @@ public final class UiTheme {
         table.setSelectionBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
         table.setSelectionForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
 
+        java.util.Set<Integer> rightCols = new java.util.HashSet<>();
+        for (int c : rightAlignCols) rightCols.add(c);
+
         JTableHeader hdr = table.getTableHeader();
         hdr.setFont(uiFont(Font.BOLD, 12));
         hdr.setPreferredSize(new Dimension(hdr.getPreferredSize().width, 36));
         hdr.setBackground(cardAlt(dark));
         hdr.setForeground(muted(dark));
         hdr.setReorderingAllowed(false);
-
-        java.util.Set<Integer> rightCols = new java.util.HashSet<>();
-        for (int c : rightAlignCols) rightCols.add(c);
+        hdr.setDefaultRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object val, boolean isSelected, boolean hasFocus, int row, int col) {
+                JLabel cell = (JLabel) super.getTableCellRendererComponent(t, val, false, false, row, col);
+                cell.setOpaque(true);
+                cell.setBackground(cardAlt(dark));
+                cell.setForeground(muted(dark));
+                cell.setFont(uiFont(Font.BOLD, 12));
+                cell.setHorizontalAlignment(rightCols.contains(col) ? SwingConstants.RIGHT : SwingConstants.LEFT);
+                cell.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, border(dark)),
+                        new EmptyBorder(0, 10, 0, 10)));
+                return cell;
+            }
+        });
 
         table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
             @Override

@@ -285,8 +285,8 @@ public final class VendorsPanel extends JPanel {
         JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
                 UiTheme.styledScroll(vendorList, dark), detailHolder);
         sp.setResizeWeight(0.38);
-        sp.setBorder(null);
-        sp.setOpaque(false);
+        sp.setDividerSize(10);
+        UiTheme.styleSplitPane(sp, dark);
         p.add(sp, BorderLayout.CENTER);
         return p;
     }
