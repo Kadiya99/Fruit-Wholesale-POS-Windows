@@ -15,7 +15,8 @@ public final class PosDesktopTest {
         testOfflineLicenseMatchesAndroidAndPosLicense();
         testPurchasedStockDiscountCreditSettledAndReturnedBills();
         testReceiptAndEscPosEncoding();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (3/3)!");
+        testFirebaseConfigParsingAndFirestoreCodec();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (4/4)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -123,6 +124,42 @@ public final class PosDesktopTest {
         assertTrue(img.getWidth() == 576 && img.getHeight() > 100, "80mm receipt bitmap expected");
         byte[] esc = ReceiptPrinter.encodeToEscPos(img, 55);
         assertTrue(esc.length > 50 && esc[0] == 0x1B && esc[1] == 0x40, "ESC/POS header expected");
+    }
+
+    private static void testFirebaseConfigParsingAndFirestoreCodec() {
+        String sampleGs = "{"
+                + "\"project_info\":{\"project_id\":\"fruit-wholesale-pos\"},"
+                + "\"client\":[{\"client_info\":{\"android_client_info\":{\"package_name\":\"com.fruitpos.fruit_wholesale_pos\"}},"
+                + "\"api_key\":[{\"current_key\":\"AIzaTestKey123\"}]}]}";
+        Map<String, String> parsed = FirebaseSyncService.parseGoogleServicesJson(sampleGs);
+        assertTrue("fruit-wholesale-pos".equals(parsed.get("project_id")), "project_id mismatch");
+        assertTrue("AIzaTestKey123".equals(parsed.get("api_key")), "api_key mismatch");
+
+        String sampleOAuth = "{\"installed\":{\"client_id\":\"123.apps.googleusercontent.com\",\"client_secret\":\"sec-abc\"}}";
+        Map<String, String> oauth = FirebaseSyncService.parseGoogleDesktopOAuthJson(sampleOAuth);
+        assertTrue("123.apps.googleusercontent.com".equals(oauth.get("client_id")), "client_id mismatch");
+        assertTrue("sec-abc".equals(oauth.get("client_secret")), "client_secret mismatch");
+
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("shop", "ලංකා පළතුරු හෝල්සේල්");
+        doc.put("count", 42);
+        doc.put("total", 1250.75);
+        doc.put("active", true);
+        doc.put("note", null);
+        doc.put("phones", Arrays.asList("0771234567", "0712345678"));
+        Map<String, Object> nested = new LinkedHashMap<>();
+        nested.put("discount", 500.0);
+        doc.put("meta", nested);
+
+        Map<String, Object> encoded = FirebaseSyncService.toFirestoreFields(doc);
+        Map<String, Object> decoded = FirebaseSyncService.fromFirestoreFields(encoded);
+        assertTrue("ලංකා පළතුරු හෝල්සේල්".equals(decoded.get("shop")), "Sinhala string round-trip failed");
+        assertTrue(Integer.valueOf(42).equals(decoded.get("count")), "Integer round-trip failed");
+        assertTrue(Math.abs(((Number) decoded.get("total")).doubleValue() - 1250.75) < 0.001, "Double round-trip failed");
+        assertTrue(Boolean.TRUE.equals(decoded.get("active")), "Boolean round-trip failed");
+        assertTrue(decoded.get("note") == null, "Null round-trip failed");
+        assertTrue(((List<?>) decoded.get("phones")).size() == 2, "List round-trip failed");
+        assertTrue(decoded.get("meta") instanceof Map<?, ?>, "Nested map round-trip failed");
     }
 
     private static void assertTrue(boolean cond, String msg) {

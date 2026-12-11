@@ -20,6 +20,7 @@ public final class DataStore {
     public final Path dataDir;
     public final Path dbFile;
     public final String deviceId;
+    public final FirebaseSyncService firebase;
 
     public final List<FruitCatalogItem> fruits = new ArrayList<>();
     public final List<Vendor> vendors = new ArrayList<>();
@@ -35,12 +36,15 @@ public final class DataStore {
             new LicenseEngine.VerificationResult(LicenseEngine.Status.NONE, null, 0, null);
 
     private final List<Runnable> listeners = new ArrayList<>();
+    private final java.util.Timer autoSyncTimer = new java.util.Timer("FirebaseAutoSync", true);
+    private java.util.TimerTask pendingAutoSync = null;
 
     public DataStore(Path dataDir) {
         this.dataDir = dataDir;
         this.dbFile = dataDir.resolve("pos_data.json");
         AppLogger.get().init(dataDir);
         this.deviceId = LicenseEngine.resolveWindowsDeviceId(dataDir);
+        this.firebase = new FirebaseSyncService(dataDir);
         load();
     }
 
@@ -53,6 +57,26 @@ public final class DataStore {
         for (Runnable r : new ArrayList<>(listeners)) {
             try { r.run(); } catch (Exception ignored) {}
         }
+        scheduleFirebaseAutoSyncIfEnabled();
+    }
+
+    /** Debounced background Firebase sync (Full Access + Auto-Sync enabled + Signed In). */
+    public synchronized void scheduleFirebaseAutoSyncIfEnabled() {
+        if (!isFullAccess() || !settings.firebaseAutoSyncEnabled || !firebase.isSignedIn()) return;
+        if (pendingAutoSync != null) {
+            pendingAutoSync.cancel();
+        }
+        pendingAutoSync = new java.util.TimerTask() {
+            @Override
+            public void run() {
+                try {
+                    firebase.syncToFirebase(DataStore.this);
+                } catch (Exception e) {
+                    AppLogger.get().warn("Firebase", "Auto-sync failed", e.getMessage());
+                }
+            }
+        };
+        autoSyncTimer.schedule(pendingAutoSync, 4000L);
     }
 
     public Strings strings() { return new Strings(settings.language); }

@@ -328,6 +328,122 @@ public final class SettingsPanel extends JPanel {
         bkBtns.add(logsBtn);
         bkCard.add(bkBtns, BorderLayout.CENTER);
         content.add(bkCard);
+        content.add(Box.createVerticalStrut(12));
+
+        // 6. Online Backups — Google Firebase Cloud Sync (Full Access Only)
+        JCheckBox fbAutoSyncCb = new JCheckBox("Auto-Sync to Firebase after changes", cfg.firebaseAutoSyncEnabled);
+        fbAutoSyncCb.setOpaque(false);
+        fbAutoSyncCb.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        fbAutoSyncCb.setForeground(UiTheme.text(dark));
+
+        JPanel fbCard = UiTheme.accentCardPanel(dark, full ? UiTheme.ACCENT_BLUE : UiTheme.ACCENT_AMBER);
+        fbCard.setLayout(new BoxLayout(fbCard, BoxLayout.Y_AXIS));
+        fbCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        if (!full) {
+            JPanel lockRow = new JPanel(new BorderLayout(10, 0));
+            lockRow.setOpaque(false);
+            lockRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+            lockRow.add(sectionHeader("Online Backups — Google Firebase Cloud Sync", dark), BorderLayout.WEST);
+            JButton unlockFb = UiTheme.accentButton("[Pro] Unlock Full Access", UiTheme.ACCENT_AMBER);
+            unlockFb.addActionListener(e -> UiTheme.showFullAccessRequired(this, store, "Firebase Cloud Backup & Sync", onRefreshApp));
+            lockRow.add(unlockFb, BorderLayout.EAST);
+            fbCard.add(lockRow);
+        } else {
+            FirebaseSyncService fb = store.firebase;
+            JPanel fbTop = new JPanel(new BorderLayout(8, 0));
+            fbTop.setOpaque(false);
+            fbTop.setAlignmentX(Component.LEFT_ALIGNMENT);
+            fbTop.add(sectionHeader("Online Backups — Google Firebase Cloud Sync", dark), BorderLayout.WEST);
+            JLabel fbPill = fb.isSignedIn()
+                    ? UiTheme.pillBadge(
+                            ("google".equals(fb.authProvider) ? "GOOGLE: " : "EMAIL: ") + fb.email,
+                            dark ? new Color(0x1B, 0x3A, 0x29) : UiTheme.PRIMARY_SOFT, UiTheme.PRIMARY)
+                    : UiTheme.pillBadge(
+                            fb.isConfigured() ? "CONFIGURED • NOT SIGNED IN" : "NOT CONFIGURED",
+                            new Color(0xFE, 0xF3, 0xC7), new Color(0x92, 0x40, 0x0E));
+            fbTop.add(fbPill, BorderLayout.EAST);
+
+            JLabel fbMeta = styledLabel(
+                    "Project: " + (fb.isConfigured() ? fb.projectId : "(Import google-services.json)")
+                            + "   |   Last Synced: " + (cfg.lastFirebaseSyncAt.isEmpty() ? "Never" : cfg.lastFirebaseSyncAt),
+                    dark);
+            fbMeta.setForeground(UiTheme.muted(dark));
+            fbMeta.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JPanel fbAuthBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+            fbAuthBtns.setOpaque(false);
+            fbAuthBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JButton importGsBtn = UiTheme.secondaryButton("Import google-services.json", dark);
+            importGsBtn.addActionListener(e -> {
+                JFileChooser fc = new JFileChooser();
+                if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+                    try {
+                        fb.importGoogleServicesJson(fc.getSelectedFile().toPath());
+                        JOptionPane.showMessageDialog(this, "Firebase configured for project: " + fb.projectId);
+                        rebuild();
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(this, ex.getMessage(), "Config Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            });
+
+            JButton emailSignBtn = UiTheme.secondaryButton("Email Sign-In / Sign-Up", dark);
+            emailSignBtn.addActionListener(e -> openFirebaseEmailDialog(dark));
+
+            JButton googleSignBtn = UiTheme.accentButton("Google Sign-In (Browser)", UiTheme.ACCENT_BLUE);
+            googleSignBtn.addActionListener(e -> openFirebaseGoogleSignIn(dark));
+
+            fbAuthBtns.add(importGsBtn);
+            fbAuthBtns.add(emailSignBtn);
+            fbAuthBtns.add(googleSignBtn);
+
+            if (fb.isSignedIn()) {
+                JButton signOutBtn = UiTheme.dangerButton("Sign Out");
+                signOutBtn.addActionListener(e -> {
+                    fb.signOut();
+                    rebuild();
+                });
+                fbAuthBtns.add(signOutBtn);
+            }
+
+            fbAutoSyncCb.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JPanel fbSyncBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+            fbSyncBtns.setOpaque(false);
+            fbSyncBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JButton syncNowBtn = UiTheme.primaryButton("Sync to Firebase Now");
+            syncNowBtn.setEnabled(fb.isSignedIn());
+            syncNowBtn.addActionListener(e -> runFirebaseSyncWorker(syncNowBtn, false));
+
+            JButton restoreFbBtn = UiTheme.accentButton("Restore from Firebase", UiTheme.ACCENT_TEAL);
+            restoreFbBtn.setEnabled(fb.isSignedIn());
+            restoreFbBtn.addActionListener(e -> {
+                int ok = JOptionPane.showConfirmDialog(this,
+                        "This replaces your local database with your latest Firebase cloud backup for "
+                                + fb.email + ". Continue?",
+                        "Restore from Firebase", JOptionPane.YES_NO_OPTION);
+                if (ok == JOptionPane.YES_OPTION) {
+                    runFirebaseSyncWorker(restoreFbBtn, true);
+                }
+            });
+
+            fbSyncBtns.add(syncNowBtn);
+            fbSyncBtns.add(restoreFbBtn);
+
+            fbCard.add(fbTop);
+            fbCard.add(Box.createVerticalStrut(6));
+            fbCard.add(fbMeta);
+            fbCard.add(Box.createVerticalStrut(10));
+            fbCard.add(fbAuthBtns);
+            fbCard.add(Box.createVerticalStrut(8));
+            fbCard.add(fbAutoSyncCb);
+            fbCard.add(Box.createVerticalStrut(8));
+            fbCard.add(fbSyncBtns);
+        }
+        content.add(fbCard);
 
         JScrollPane sc = UiTheme.styledScroll(content, dark);
         sc.setBorder(null);
@@ -372,6 +488,7 @@ public final class SettingsPanel extends JPanel {
                     JOptionPane.showMessageDialog(this, "Enter a 4-digit PIN to enable App Lock.");
                     return;
                 }
+                next.firebaseAutoSyncEnabled = fbAutoSyncCb.isSelected();
             }
             int pIdx = prTypeCb.getSelectedIndex();
             next.printerType = pIdx == 0 ? "usb" : (pIdx == 2 ? "windows" : "wifi");
@@ -393,6 +510,245 @@ public final class SettingsPanel extends JPanel {
 
         revalidate();
         repaint();
+    }
+
+    private void openFirebaseEmailDialog(boolean dark) {
+        FirebaseSyncService fb = store.firebase;
+        if (!fb.isConfigured()) {
+            JOptionPane.showMessageDialog(this, "Please click 'Import google-services.json' first.");
+            return;
+        }
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
+                "Firebase Email Sign-In / Sign-Up", Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(440, 290);
+        dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel();
+        root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+        JTextField emailF = new JTextField(fb.email);
+        UiTheme.styleField(emailF, dark);
+        emailF.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        JPasswordField passF = new JPasswordField();
+        UiTheme.styleField(passF, dark);
+        passF.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+
+        JLabel statusLbl = new JLabel("Enable Email/Password in Firebase Console -> Authentication.");
+        statusLbl.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        statusLbl.setForeground(UiTheme.muted(dark));
+        statusLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton signInBtn = UiTheme.primaryButton("Sign In");
+        JButton signUpBtn = UiTheme.accentButton("Create Account", UiTheme.ACCENT_TEAL);
+        JButton cancelBtn = UiTheme.secondaryButton("Cancel", dark);
+        cancelBtn.addActionListener(e -> dlg.dispose());
+
+        java.util.function.Consumer<Boolean> doAuth = (isSignUp) -> {
+            String em = emailF.getText().trim();
+            String pw = new String(passF.getPassword());
+            signInBtn.setEnabled(false);
+            signUpBtn.setEnabled(false);
+            statusLbl.setText(isSignUp ? "Creating account..." : "Signing in...");
+            new SwingWorker<Void, Void>() {
+                @Override protected Void doInBackground() throws Exception {
+                    if (isSignUp) fb.signUpWithEmail(em, pw);
+                    else fb.signInWithEmail(em, pw);
+                    return null;
+                }
+                @Override protected void done() {
+                    signInBtn.setEnabled(true);
+                    signUpBtn.setEnabled(true);
+                    try {
+                        get();
+                        dlg.dispose();
+                        JOptionPane.showMessageDialog(SettingsPanel.this,
+                                "Signed in to Firebase as " + fb.email);
+                        rebuild();
+                    } catch (Exception ex) {
+                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                        statusLbl.setForeground(UiTheme.ACCENT_RED);
+                        statusLbl.setText(cause.getMessage());
+                    }
+                }
+            }.execute();
+        };
+
+        signInBtn.addActionListener(e -> doAuth.accept(false));
+        signUpBtn.addActionListener(e -> doAuth.accept(true));
+
+        JLabel eLbl = styledLabel("Email Address:", dark); eLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel pLbl = styledLabel("Password (6+ chars):", dark); pLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        emailF.setAlignmentX(Component.LEFT_ALIGNMENT);
+        passF.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        btns.setOpaque(false);
+        btns.setAlignmentX(Component.LEFT_ALIGNMENT);
+        btns.add(cancelBtn);
+        btns.add(signUpBtn);
+        btns.add(signInBtn);
+
+        root.add(eLbl);
+        root.add(Box.createVerticalStrut(4));
+        root.add(emailF);
+        root.add(Box.createVerticalStrut(10));
+        root.add(pLbl);
+        root.add(Box.createVerticalStrut(4));
+        root.add(passF);
+        root.add(Box.createVerticalStrut(10));
+        root.add(statusLbl);
+        root.add(Box.createVerticalStrut(12));
+        root.add(btns);
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
+    }
+
+    private void openFirebaseGoogleSignIn(boolean dark) {
+        FirebaseSyncService fb = store.firebase;
+        if (!fb.isConfigured()) {
+            JOptionPane.showMessageDialog(this, "Please click 'Import google-services.json' first.");
+            return;
+        }
+        if (!fb.hasGoogleDesktopOAuth()) {
+            JDialog setup = new JDialog(SwingUtilities.getWindowAncestor(this),
+                    "Google Desktop OAuth Setup (One-Time)", Dialog.ModalityType.APPLICATION_MODAL);
+            setup.setSize(520, 320);
+            setup.setLocationRelativeTo(this);
+            JPanel root = new JPanel();
+            root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
+            root.setBackground(UiTheme.bg(dark));
+            root.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+            JLabel info = styledLabel(
+                    "<html>Create a <b>Desktop app</b> OAuth Client ID in Google Cloud Console for project <b>"
+                            + fb.projectId + "</b>, then import its JSON or paste the Client ID & Secret below:</html>",
+                    dark);
+            info.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JTextField cidF = new JTextField(fb.googleClientId);
+            UiTheme.styleField(cidF, dark);
+            cidF.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+            cidF.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JTextField csecF = new JTextField(fb.googleClientSecret);
+            UiTheme.styleField(csecF, dark);
+            csecF.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+            csecF.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JButton importOAuthBtn = UiTheme.secondaryButton("Import Desktop OAuth JSON...", dark);
+            importOAuthBtn.addActionListener(e -> {
+                JFileChooser fc = new JFileChooser();
+                if (fc.showOpenDialog(setup) == JFileChooser.APPROVE_OPTION) {
+                    try {
+                        fb.importGoogleDesktopOAuthJson(fc.getSelectedFile().toPath());
+                        cidF.setText(fb.googleClientId);
+                        csecF.setText(fb.googleClientSecret);
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(setup, ex.getMessage(), "Invalid OAuth JSON", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            });
+
+            JButton contBtn = UiTheme.accentButton("Save & Open Google Sign-In", UiTheme.ACCENT_BLUE);
+            contBtn.addActionListener(e -> {
+                if (cidF.getText().trim().isEmpty() || csecF.getText().trim().isEmpty()) {
+                    JOptionPane.showMessageDialog(setup, "Enter both Client ID and Client Secret.");
+                    return;
+                }
+                fb.saveGoogleDesktopOAuth(cidF.getText(), csecF.getText());
+                setup.dispose();
+                launchGoogleBrowserOAuthWorker();
+            });
+            JButton cancelBtn = UiTheme.secondaryButton("Cancel", dark);
+            cancelBtn.addActionListener(e -> setup.dispose());
+
+            JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+            btns.setOpaque(false);
+            btns.setAlignmentX(Component.LEFT_ALIGNMENT);
+            btns.add(importOAuthBtn);
+            btns.add(cancelBtn);
+            btns.add(contBtn);
+
+            JLabel l1 = styledLabel("Desktop OAuth Client ID:", dark); l1.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JLabel l2 = styledLabel("Desktop OAuth Client Secret:", dark); l2.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            root.add(info);
+            root.add(Box.createVerticalStrut(10));
+            root.add(l1);
+            root.add(Box.createVerticalStrut(4));
+            root.add(cidF);
+            root.add(Box.createVerticalStrut(10));
+            root.add(l2);
+            root.add(Box.createVerticalStrut(4));
+            root.add(csecF);
+            root.add(Box.createVerticalStrut(14));
+            root.add(btns);
+            setup.setContentPane(root);
+            setup.setVisible(true);
+        } else {
+            launchGoogleBrowserOAuthWorker();
+        }
+    }
+
+    private void launchGoogleBrowserOAuthWorker() {
+        JDialog waitDlg = new JDialog(SwingUtilities.getWindowAncestor(this),
+                "Google Sign-In", Dialog.ModalityType.MODELESS);
+        waitDlg.setSize(380, 120);
+        waitDlg.setLocationRelativeTo(this);
+        JLabel msg = new JLabel("Complete Google Sign-In in your web browser...", SwingConstants.CENTER);
+        msg.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        waitDlg.add(msg);
+        waitDlg.setVisible(true);
+
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception {
+                store.firebase.signInWithGoogleBrowser();
+                return null;
+            }
+            @Override protected void done() {
+                waitDlg.dispose();
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(SettingsPanel.this,
+                            "Signed in with Google as " + store.firebase.email
+                                    + "\n(Shares the same Firebase backup with your Android POS!)");
+                    rebuild();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    JOptionPane.showMessageDialog(SettingsPanel.this,
+                            cause.getMessage(), "Google Sign-In Failed", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private void runFirebaseSyncWorker(JButton triggerBtn, boolean isRestore) {
+        String origText = triggerBtn.getText();
+        triggerBtn.setEnabled(false);
+        triggerBtn.setText(isRestore ? "Restoring..." : "Syncing...");
+        new SwingWorker<String, Void>() {
+            @Override protected String doInBackground() throws Exception {
+                return isRestore
+                        ? store.firebase.restoreFromFirebase(store)
+                        : store.firebase.syncToFirebase(store);
+            }
+            @Override protected void done() {
+                triggerBtn.setEnabled(true);
+                triggerBtn.setText(origText);
+                try {
+                    String ts = get();
+                    JOptionPane.showMessageDialog(SettingsPanel.this,
+                            (isRestore ? "Restored from Firebase successfully!" : "Synced to Firebase successfully!")
+                                    + "\nTimestamp: " + ts);
+                    onRefreshApp.run();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    JOptionPane.showMessageDialog(SettingsPanel.this,
+                            cause.getMessage(), "Firebase Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private static JLabel sectionHeader(String text, boolean dark) {
