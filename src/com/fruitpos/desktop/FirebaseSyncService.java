@@ -576,30 +576,38 @@ public final class FirebaseSyncService {
     }
 
     /**
-     * Queries Firebase `pos_licenses/{deviceId}` for an issued license key.
-     * Returns empty string if not found or offline (fast 6s timeout).
+     * Queries Firebase `pos_licenses/{deviceId}` and returns the decoded fields map,
+     * or null if not found or offline (fast 6s timeout).
      */
     @SuppressWarnings("unchecked")
-    public String fetchCloudLicenseKey(String deviceId) {
+    public Map<String, Object> fetchCloudLicenseRecord(String deviceId) {
         String norm = LicenseEngine.normalizeDeviceId(deviceId);
-        if (norm.isEmpty()) return "";
+        if (norm.isEmpty()) return null;
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(licenseDocUrl(norm)))
                     .timeout(Duration.ofSeconds(6))
                     .GET()
                     .build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (res.statusCode() == 404 || res.statusCode() >= 400) return "";
+            if (res.statusCode() == 404 || res.statusCode() >= 400) return null;
             Map<String, Object> root = MiniJson.parseObject(res.body());
             Object fieldsObj = root.get("fields");
             if (fieldsObj instanceof Map<?, ?>) {
-                Map<String, Object> plain = fromFirestoreFields((Map<String, Object>) fieldsObj);
-                return MiniJson.str(plain, "license_key", "").trim().toUpperCase();
+                return fromFirestoreFields((Map<String, Object>) fieldsObj);
             }
         } catch (Exception e) {
             AppLogger.get().warn("LicenseCloud", "Cloud license lookup skipped/offline", e.getMessage());
         }
-        return "";
+        return null;
+    }
+
+    /**
+     * Queries Firebase `pos_licenses/{deviceId}` for an issued license key.
+     * Returns empty string if not found or offline (fast 6s timeout).
+     */
+    public String fetchCloudLicenseKey(String deviceId) {
+        Map<String, Object> plain = fetchCloudLicenseRecord(deviceId);
+        return plain == null ? "" : MiniJson.str(plain, "license_key", "").trim().toUpperCase();
     }
 
     /**

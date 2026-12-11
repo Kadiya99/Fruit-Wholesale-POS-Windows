@@ -19,7 +19,7 @@ public final class PhoneSignInDialog extends JDialog {
     public PhoneSignInDialog(Window owner, DataStore store, boolean openedFromSettings) {
         super(owner, store.strings().t("දුරකථන අංකයෙන් පිවිසෙන්න", "Phone Sign-In & License"),
                 ModalityType.APPLICATION_MODAL);
-        setSize(560, 560);
+        setSize(580, 610);
         setLocationRelativeTo(owner);
         setDefaultCloseOperation(openedFromSettings ? DISPOSE_ON_CLOSE : DO_NOTHING_ON_CLOSE);
 
@@ -148,6 +148,64 @@ public final class PhoneSignInDialog extends JDialog {
         errorLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
         errorLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
+        JButton checkCloudBtn = UiTheme.accentButton("Check My License in Firebase", UiTheme.ACCENT_BLUE);
+        checkCloudBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        checkCloudBtn.addActionListener(e -> {
+            checkCloudBtn.setEnabled(false);
+            errorLbl.setForeground(UiTheme.ACCENT_BLUE);
+            errorLbl.setText("Checking Firebase for your issued license...");
+            new SwingWorker<java.util.Map<String, Object>, Void>() {
+                @Override protected java.util.Map<String, Object> doInBackground() {
+                    return store.firebase.fetchCloudLicenseRecord(store.deviceId);
+                }
+                @Override protected void done() {
+                    checkCloudBtn.setEnabled(true);
+                    try {
+                        java.util.Map<String, Object> rec = get();
+                        String foundKey = rec == null ? "" : MiniJson.str(rec, "license_key", "").trim().toUpperCase();
+                        String foundPhone = rec == null ? "" : MiniJson.str(rec, "phone", "").trim();
+                        if (!foundKey.isEmpty()) {
+                            keyF.setText(foundKey);
+                            if (phoneF.getText().trim().isEmpty() && !foundPhone.isEmpty()) {
+                                phoneF.setText(foundPhone);
+                            }
+                            LicenseEngine.VerificationResult check = LicenseEngine.verify(
+                                    store.deviceId, foundKey, java.time.LocalDate.now());
+                            if (check.isFullAccess()) {
+                                String effPhone = phoneF.getText().trim().length() >= 7
+                                        ? phoneF.getText().trim()
+                                        : (!foundPhone.isEmpty() ? foundPhone : "077 000 0000");
+                                store.completePhoneSignIn(effPhone, check.normalizedKey);
+                                JOptionPane.showMessageDialog(PhoneSignInDialog.this,
+                                        "License found in Firebase!\nKey: " + check.normalizedKey
+                                                + "\nFull Access unlocked until " + check.expiryDate + "!");
+                                completed = true;
+                                dispose();
+                                return;
+                            }
+                            errorLbl.setForeground(UiTheme.ACCENT_RED);
+                            errorLbl.setText(check.isExpired()
+                                    ? "Your Firebase license key has expired. Send Device ID to " + LicenseEngine.LICENSE_SMS_NUMBER + " to renew."
+                                    : "Invalid license key found in Firebase for this Device ID.");
+                            return;
+                        }
+                        // Register pending request if user typed phone
+                        String typedPhone = phoneF.getText().trim();
+                        if (typedPhone.length() >= 7) {
+                            Thread reg = new Thread(() -> store.firebase.upsertCloudLicense(store.deviceId, typedPhone, "", ""), "CloudLicReq");
+                            reg.setDaemon(true);
+                            reg.start();
+                        }
+                        errorLbl.setForeground(UiTheme.ACCENT_AMBER);
+                        errorLbl.setText("No active license issued in Firebase yet. Click again once issued.");
+                    } catch (Exception ex) {
+                        errorLbl.setForeground(UiTheme.ACCENT_RED);
+                        errorLbl.setText("Firebase check failed: " + ex.getMessage());
+                    }
+                }
+            }.execute();
+        });
+
         formCard.add(phoneLbl);
         formCard.add(Box.createVerticalStrut(4));
         formCard.add(phoneF);
@@ -155,6 +213,8 @@ public final class PhoneSignInDialog extends JDialog {
         formCard.add(keyLbl);
         formCard.add(Box.createVerticalStrut(4));
         formCard.add(keyRow);
+        formCard.add(Box.createVerticalStrut(10));
+        formCard.add(checkCloudBtn);
         formCard.add(Box.createVerticalStrut(8));
         formCard.add(errorLbl);
 
