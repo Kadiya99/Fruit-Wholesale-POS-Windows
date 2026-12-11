@@ -19,6 +19,7 @@ public final class LicenseEngine {
     public static final String SECRET_SALT = "FRUIT_WHOLESALE_POS_2026_LK_SALT_94750750651";
     public static final String LICENSE_SMS_NUMBER = "+94750750651";
     public static final int VALIDITY_DAYS = 365;
+    public static final int FREE_TRIAL_DAYS = 7;
     private static final Pattern KEY_PATTERN = Pattern.compile("^(\\d{8})-([A-F0-9]{16})$");
     private static final DateTimeFormatter YYYYMMDD = DateTimeFormatter.ofPattern("yyyyMMdd");
 
@@ -65,8 +66,12 @@ public final class LicenseEngine {
     }
 
     public static String generateLicenseKey(String deviceId, LocalDate referenceDate) {
+        return generateLicenseKey(deviceId, referenceDate, VALIDITY_DAYS);
+    }
+
+    public static String generateLicenseKey(String deviceId, LocalDate referenceDate, int durationDays) {
         LocalDate base = referenceDate != null ? referenceDate : LocalDate.now();
-        LocalDate expiry = base.plusDays(VALIDITY_DAYS);
+        LocalDate expiry = base.plusDays(durationDays);
         String yyyymmdd = expiry.format(YYYYMMDD);
         return yyyymmdd + "-" + computeSignature(deviceId, yyyymmdd);
     }

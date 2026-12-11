@@ -575,70 +575,76 @@ public final class FirebaseSyncService {
         return digits.length() > 9 ? digits.substring(digits.length() - 9) : digits;
     }
 
+    public static final class CloudLicenseLookup {
+        public final Map<String, Object> record;
+        public final boolean notFound;
+        public final boolean reachable;
+
+        public CloudLicenseLookup(Map<String, Object> record, boolean notFound, boolean reachable) {
+            this.record = record;
+            this.notFound = notFound;
+            this.reachable = reachable;
+        }
+    }
+
     /**
-     * Queries Firebase `pos_licenses/{deviceId}` and returns the decoded fields map,
-     * or null if not found or offline (fast 6s timeout).
+     * Detailed lookup distinguishing 404 (brand-new user), existing record, and offline.
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> fetchCloudLicenseRecord(String deviceId) {
+    public CloudLicenseLookup lookupCloudLicense(String deviceId) {
         String norm = LicenseEngine.normalizeDeviceId(deviceId);
-        if (norm.isEmpty()) return null;
+        if (norm.isEmpty()) return new CloudLicenseLookup(null, false, false);
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(licenseDocUrl(norm)))
                     .timeout(Duration.ofSeconds(6))
                     .GET()
                     .build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (res.statusCode() == 404 || res.statusCode() >= 400) return null;
+            if (res.statusCode() == 404) return new CloudLicenseLookup(null, true, true);
+            if (res.statusCode() >= 400) return new CloudLicenseLookup(null, false, false);
             Map<String, Object> root = MiniJson.parseObject(res.body());
             Object fieldsObj = root.get("fields");
             if (fieldsObj instanceof Map<?, ?>) {
-                return fromFirestoreFields((Map<String, Object>) fieldsObj);
+                return new CloudLicenseLookup(fromFirestoreFields((Map<String, Object>) fieldsObj), false, true);
             }
+            return new CloudLicenseLookup(null, true, true);
         } catch (Exception e) {
             AppLogger.get().warn("LicenseCloud", "Cloud license lookup skipped/offline", e.getMessage());
+            return new CloudLicenseLookup(null, false, false);
         }
-        return null;
     }
 
-    /**
-     * Queries Firebase `pos_licenses/{deviceId}` for an issued license key.
-     * Returns empty string if not found or offline (fast 6s timeout).
-     */
+    public Map<String, Object> fetchCloudLicenseRecord(String deviceId) {
+        return lookupCloudLicense(deviceId).record;
+    }
+
     public String fetchCloudLicenseKey(String deviceId) {
         Map<String, Object> plain = fetchCloudLicenseRecord(deviceId);
         return plain == null ? "" : MiniJson.str(plain, "license_key", "").trim().toUpperCase();
     }
 
-    /**
-     * Saves an active license key or registers a pending new-user request in `pos_licenses/{deviceId}`
-     * so reinstalls auto-unlock and the POS License app can see new Windows users immediately.
-     */
-    @SuppressWarnings("unchecked")
     public void upsertCloudLicense(String deviceId, String phone, String licenseKey, String expiryDate) {
+        upsertCloudLicense(deviceId, phone, licenseKey, expiryDate, "", 0, "", false);
+    }
+
+    /**
+     * Saves an active license, 7-day trial, or pending request in `pos_licenses/{deviceId}`
+     * while preserving admin `comment` and `trial_used` flags.
+     */
+    public void upsertCloudLicense(
+            String deviceId, String phone, String licenseKey, String expiryDate,
+            String statusOverride, int planDays, String planLabel, boolean trialUsed) {
         String norm = LicenseEngine.normalizeDeviceId(deviceId);
         if (norm.isEmpty()) return;
         String cleanKey = licenseKey == null ? "" : licenseKey.trim().toUpperCase();
         boolean isIssued = !cleanKey.isEmpty();
         String nowIso = LocalDateTime.now().withNano(0).toString();
         try {
-            Map<String, Object> existing = null;
-            try {
-                HttpRequest getReq = HttpRequest.newBuilder(URI.create(licenseDocUrl(norm)))
-                        .timeout(Duration.ofSeconds(6))
-                        .GET()
-                        .build();
-                HttpResponse<String> getRes = http.send(getReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                if (getRes.statusCode() == 200) {
-                    Map<String, Object> root = MiniJson.parseObject(getRes.body());
-                    if (root.get("fields") instanceof Map<?, ?>) {
-                        existing = fromFirestoreFields((Map<String, Object>) root.get("fields"));
-                    }
-                }
-            } catch (Exception ignored) {}
+            Map<String, Object> existing = fetchCloudLicenseRecord(norm);
 
-            // Never overwrite an already-valid issued license in Firebase with a pending entry
+            // Never overwrite a revoked or active issued license with an empty pending record
             if (!isIssued && existing != null) {
+                if ("revoked".equalsIgnoreCase(MiniJson.str(existing, "status", ""))) return;
                 String existingKey = MiniJson.str(existing, "license_key", "").trim();
                 if (!existingKey.isEmpty()
                         && LicenseEngine.verify(norm, existingKey, java.time.LocalDate.now()).isFullAccess()) {
@@ -646,6 +652,18 @@ public final class FirebaseSyncService {
                 }
             }
 
+            String effStatus = (statusOverride != null && !statusOverride.isEmpty())
+                    ? statusOverride : (isIssued ? "issued" : "pending");
+            boolean effTrialUsed = trialUsed
+                    || "trial".equals(effStatus)
+                    || (existing != null && MiniJson.bool(existing, "trial_used", false));
+            int effPlanDays = planDays > 0
+                    ? planDays
+                    : (existing != null ? MiniJson.numInt(existing, "plan_days", 0) : 0);
+            String effPlanLabel = (planLabel != null && !planLabel.isEmpty())
+                    ? planLabel
+                    : (existing != null ? MiniJson.str(existing, "plan_label", "") : "");
+            String preservedComment = existing != null ? MiniJson.str(existing, "comment", "") : "";
             String prevReq = existing != null ? MiniJson.str(existing, "requested_at", "") : "";
             String prevIss = existing != null ? MiniJson.str(existing, "issued_at", "") : "";
 
@@ -656,7 +674,11 @@ public final class FirebaseSyncService {
             doc.put("platform", "windows");
             doc.put("app_version", Models.APP_VERSION);
             doc.put("license_key", cleanKey);
-            doc.put("status", isIssued ? "issued" : "pending");
+            doc.put("status", effStatus);
+            doc.put("plan_days", effPlanDays);
+            doc.put("plan_label", effPlanLabel);
+            doc.put("trial_used", effTrialUsed);
+            doc.put("comment", preservedComment);
             doc.put("expiry_date", expiryDate == null ? "" : expiryDate);
             doc.put("requested_at", !prevReq.isEmpty() ? prevReq : nowIso);
             doc.put("issued_at", isIssued ? (!prevIss.isEmpty() ? prevIss : nowIso) : "");
@@ -672,7 +694,7 @@ public final class FirebaseSyncService {
             HttpResponse<String> patchRes = http.send(patchReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (patchRes.statusCode() < 400) {
                 AppLogger.get().info("LicenseCloud",
-                        isIssued ? "Saved active license to Firebase" : "Registered pending license request in Firebase",
+                        "Saved license status '" + effStatus + "' to Firebase",
                         "DeviceID: " + norm);
             }
         } catch (Exception e) {

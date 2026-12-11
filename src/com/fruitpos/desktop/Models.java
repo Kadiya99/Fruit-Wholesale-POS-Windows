@@ -615,6 +615,7 @@ public final class Models {
         public String signedInPhone = "";
         public boolean phoneSignInCompleted = false;
         public String licenseKey = "";
+        public boolean freeTrialUsed = false;
         public boolean firebaseAutoSyncEnabled = false;
         public String lastFirebaseSyncAt = "";
 
@@ -667,6 +668,7 @@ public final class Models {
             m.put("signed_in_phone", signedInPhone);
             m.put("phone_sign_in_completed", phoneSignInCompleted);
             m.put("license_key", licenseKey);
+            m.put("free_trial_used", freeTrialUsed);
             m.put("firebase_auto_sync_enabled", firebaseAutoSyncEnabled);
             m.put("last_firebase_sync_at", lastFirebaseSyncAt);
             return m;
@@ -715,6 +717,7 @@ public final class Models {
             s.signedInPhone = MiniJson.str(m, "signed_in_phone", "");
             s.phoneSignInCompleted = MiniJson.bool(m, "phone_sign_in_completed", false);
             s.licenseKey = MiniJson.str(m, "license_key", "");
+            s.freeTrialUsed = MiniJson.bool(m, "free_trial_used", false);
             s.firebaseAutoSyncEnabled = MiniJson.bool(m, "firebase_auto_sync_enabled", false);
             s.lastFirebaseSyncAt = MiniJson.str(m, "last_firebase_sync_at", "");
             return s;

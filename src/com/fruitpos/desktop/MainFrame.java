@@ -94,8 +94,8 @@ public final class MainFrame extends JFrame {
         Thread bg = new Thread(() -> {
             try {
                 Thread.sleep(2000L);
-                // 1. Quietly check Firebase if admin issued a license remotely via POS License
-                if (store.isPhoneSignedIn() && !store.isFullAccess()) {
+                // 1. Quietly sync Firebase license status (auto-unlocks upgrades & enforces revocations)
+                if (store.isPhoneSignedIn()) {
                     store.checkCloudLicenseSilently();
                 }
                 // 2. Quietly check GitHub Releases for a newer version

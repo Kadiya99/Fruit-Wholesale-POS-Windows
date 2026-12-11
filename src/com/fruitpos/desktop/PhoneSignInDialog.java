@@ -162,6 +162,14 @@ public final class PhoneSignInDialog extends JDialog {
                     checkCloudBtn.setEnabled(true);
                     try {
                         java.util.Map<String, Object> rec = get();
+                        String cloudStatus = rec == null ? "" : MiniJson.str(rec, "status", "");
+                        if ("revoked".equalsIgnoreCase(cloudStatus)) {
+                            store.revokeLocalLicense();
+                            keyF.setText("");
+                            errorLbl.setForeground(UiTheme.ACCENT_RED);
+                            errorLbl.setText("Your license plan was removed by admin. Contact " + LicenseEngine.LICENSE_SMS_NUMBER + " to renew.");
+                            return;
+                        }
                         String foundKey = rec == null ? "" : MiniJson.str(rec, "license_key", "").trim().toUpperCase();
                         String foundPhone = rec == null ? "" : MiniJson.str(rec, "phone", "").trim();
                         if (!foundKey.isEmpty()) {
@@ -260,7 +268,9 @@ public final class PhoneSignInDialog extends JDialog {
                         }
                         if (res.isFullAccess()) {
                             String msg = key.isEmpty()
-                                    ? "License verified automatically from Firebase!\nFull Access unlocked until " + res.expiryDate + "!"
+                                    ? (res.daysRemaining <= 7
+                                            ? "7-Day Free Trial activated automatically!\nValid until " + res.expiryDate + "!"
+                                            : "License verified automatically from Firebase!\nFull Access unlocked until " + res.expiryDate + "!")
                                     : "Full Access unlocked until " + res.expiryDate + "!";
                             JOptionPane.showMessageDialog(PhoneSignInDialog.this, msg);
                         }

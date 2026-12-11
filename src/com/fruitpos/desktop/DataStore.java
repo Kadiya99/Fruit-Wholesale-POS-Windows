@@ -312,13 +312,52 @@ public final class DataStore {
     public synchronized LicenseEngine.VerificationResult completePhoneSignIn(String phone, String licenseKey) {
         String p = phone == null ? "" : phone.trim();
         String k = licenseKey == null ? "" : licenseKey.trim();
+        String statusOverride = "";
+        int planDays = 0;
+        String planLabel = "";
+        boolean markTrialUsed = settings.freeTrialUsed;
 
-        // If License Key left empty, automatically check Firebase pos_licenses/{deviceId}
+        // If License Key left empty: check Firebase for existing plan, enforce revocation,
+        // or automatically activate a one-time 7-Day Free Trial for brand-new users!
         if (k.isEmpty()) {
-            String cloudKey = firebase.fetchCloudLicenseKey(deviceId);
-            if (!cloudKey.isEmpty() && LicenseEngine.verify(deviceId, cloudKey, LocalDate.now()).isFullAccess()) {
-                k = cloudKey;
-                AppLogger.get().info("LicenseCloud", "Auto-recovered valid license from Firebase", "DeviceID: " + deviceId);
+            FirebaseSyncService.CloudLicenseLookup lookup = firebase.lookupCloudLicense(deviceId);
+            Map<String, Object> cloud = lookup.record;
+            String cloudStatus = cloud == null ? "" : MiniJson.str(cloud, "status", "");
+            String cloudKey = cloud == null ? "" : MiniJson.str(cloud, "license_key", "").trim().toUpperCase();
+            boolean cloudTrialUsed = cloud != null && MiniJson.bool(cloud, "trial_used", false);
+
+            if ("revoked".equalsIgnoreCase(cloudStatus)) {
+                settings.freeTrialUsed = true;
+                markTrialUsed = true;
+            } else if (!cloudKey.isEmpty()) {
+                LicenseEngine.VerificationResult cloudCheck = LicenseEngine.verify(deviceId, cloudKey, LocalDate.now());
+                if (cloudCheck.isFullAccess()) {
+                    k = cloudCheck.normalizedKey;
+                    statusOverride = cloudStatus;
+                    planDays = MiniJson.numInt(cloud, "plan_days", 0);
+                    planLabel = MiniJson.str(cloud, "plan_label", "");
+                    if (cloudTrialUsed) settings.freeTrialUsed = true;
+                    markTrialUsed = cloudTrialUsed || settings.freeTrialUsed;
+                    AppLogger.get().info("LicenseCloud", "Auto-recovered valid license from Firebase", "DeviceID: " + deviceId);
+                } else {
+                    settings.freeTrialUsed = true;
+                    markTrialUsed = true;
+                }
+            } else {
+                boolean eligibleForAutoTrial = !settings.freeTrialUsed
+                        && !cloudTrialUsed
+                        && (lookup.notFound
+                            || (cloud != null && !"revoked".equalsIgnoreCase(cloudStatus))
+                            || (!lookup.reachable && settings.licenseKey.isEmpty()));
+                if (eligibleForAutoTrial) {
+                    k = LicenseEngine.generateLicenseKey(deviceId, LocalDate.now(), LicenseEngine.FREE_TRIAL_DAYS);
+                    statusOverride = "trial";
+                    planDays = LicenseEngine.FREE_TRIAL_DAYS;
+                    planLabel = "7-Day Free Trial";
+                    settings.freeTrialUsed = true;
+                    markTrialUsed = true;
+                    AppLogger.get().info("License", "Automatically activated 7-Day Free Trial for new user", "Phone: " + p);
+                }
             }
         }
 
@@ -338,7 +377,12 @@ public final class DataStore {
             save();
             final String expStr = res.expiryDate != null ? res.expiryDate.toString() : "";
             final String normKey = res.normalizedKey;
-            runCloudLicenseAsync(() -> firebase.upsertCloudLicense(deviceId, p, normKey, expStr));
+            final String fStatus = statusOverride;
+            final int fDays = planDays;
+            final String fLabel = planLabel;
+            final boolean fTrial = markTrialUsed;
+            runCloudLicenseAsync(() -> firebase.upsertCloudLicense(
+                    deviceId, p, normKey, expStr, fStatus, fDays, fLabel, fTrial));
             AppLogger.get().info("License", "Full Access activated", "Phone: " + p + " | Days left: " + license.daysRemaining);
             notifyChanged();
             return license;
@@ -356,24 +400,46 @@ public final class DataStore {
         settings.appLockEnabled = false;
         recomputeLicense();
         save();
-        runCloudLicenseAsync(() -> firebase.upsertCloudLicense(deviceId, p, "", ""));
+        runCloudLicenseAsync(() -> firebase.upsertCloudLicense(deviceId, p, "", "", "pending", 0, "", true));
         AppLogger.get().info("License", "Signed in with Free Tier mode", "Phone: " + p);
         notifyChanged();
         return license;
     }
 
-    /** Background check on startup: unlocks Full Access if admin issued a license via POS License. */
+    public synchronized void revokeLocalLicense() {
+        settings.licenseKey = "";
+        settings.freeTrialUsed = true;
+        if (settings.phones.size() > 1) {
+            settings.phones = new ArrayList<>(Collections.singletonList(settings.phones.get(0)));
+        }
+        settings.autoRefreshSeconds = 0;
+        settings.appLockEnabled = false;
+        recomputeLicense();
+        save();
+        AppLogger.get().warn("LicenseCloud", "License plan removed/revoked by admin", "Reverted to Free Tier");
+        notifyChanged();
+    }
+
+    /** Background sync on startup: unlocks issued/upgraded plans and enforces admin revocations. */
     public boolean checkCloudLicenseSilently() {
-        String cloudKey = firebase.fetchCloudLicenseKey(deviceId);
+        FirebaseSyncService.CloudLicenseLookup lookup = firebase.lookupCloudLicense(deviceId);
+        if (!lookup.reachable || lookup.record == null) return false;
+        String cloudStatus = MiniJson.str(lookup.record, "status", "");
+        if ("revoked".equalsIgnoreCase(cloudStatus)) {
+            if (!settings.licenseKey.isEmpty()) revokeLocalLicense();
+            return false;
+        }
+        String cloudKey = MiniJson.str(lookup.record, "license_key", "").trim().toUpperCase();
         if (cloudKey.isEmpty()) return false;
         LicenseEngine.VerificationResult res = LicenseEngine.verify(deviceId, cloudKey, LocalDate.now());
         if (!res.isFullAccess()) return false;
         synchronized (this) {
+            if (res.normalizedKey.equalsIgnoreCase(settings.licenseKey) && isFullAccess()) return true;
             settings.licenseKey = res.normalizedKey;
             recomputeLicense();
             save();
         }
-        AppLogger.get().info("LicenseCloud", "Auto-activated Full Access from Firebase", "Days left: " + license.daysRemaining);
+        AppLogger.get().info("LicenseCloud", "Synced active license from Firebase", "Days left: " + license.daysRemaining);
         notifyChanged();
         return true;
     }
