@@ -87,6 +87,30 @@ public final class MainFrame extends JFrame {
 
         store.addChangeListener(() -> SwingUtilities.invokeLater(this::refreshAll));
         refreshAll();
+        scheduleStartupBackgroundChecks();
+    }
+
+    private void scheduleStartupBackgroundChecks() {
+        Thread bg = new Thread(() -> {
+            try {
+                Thread.sleep(2000L);
+                // 1. Quietly check Firebase if admin issued a license remotely via POS License
+                if (store.isPhoneSignedIn() && !store.isFullAccess()) {
+                    store.checkCloudLicenseSilently();
+                }
+                // 2. Quietly check GitHub Releases for a newer version
+                AppUpdateService.ReleaseInfo rel = AppUpdateService.checkLatestRelease();
+                if (AppUpdateService.isNewer(rel)) {
+                    SwingUtilities.invokeLater(() -> {
+                        if (isShowing()) {
+                            AppUpdateService.showUpdateDialog(MainFrame.this, store, rel);
+                        }
+                    });
+                }
+            } catch (Exception ignored) {}
+        }, "StartupCloudChecks");
+        bg.setDaemon(true);
+        bg.start();
     }
 
     private JPanel buildSidebar() {
@@ -143,16 +167,33 @@ public final class MainFrame extends JFrame {
             navList.add(Box.createVerticalStrut(6));
         }
 
-        // Bottom Footer (Version + Shortcut Hint)
+        // Bottom Footer (Check for Updates + Version + Shortcut Hint)
         JPanel foot = new JPanel();
         foot.setOpaque(false);
         foot.setLayout(new BoxLayout(foot, BoxLayout.Y_AXIS));
+
+        UiTheme.RoundedButton updateBtn = new UiTheme.RoundedButton(
+                "Check for Updates",
+                new Color(0x1E, 0x60, 0x3D),
+                new Color(0x25, 0x76, 0x4C),
+                Color.WHITE,
+                new Color(0x4A, 0x9B, 0x70),
+                8);
+        updateBtn.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        updateBtn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        updateBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        updateBtn.addActionListener(e -> AppUpdateService.showUpdateDialog(MainFrame.this, store, null));
+
         JLabel ver = new JLabel("POS Desktop • v" + Models.APP_VERSION);
         ver.setFont(UiTheme.uiFont(Font.BOLD, 11));
         ver.setForeground(new Color(0xBB, 0xF7, 0xD0));
+        ver.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel keys = new JLabel("Shortcuts: F1–F6, Ctrl+L");
         keys.setFont(UiTheme.uiFont(Font.PLAIN, 11));
         keys.setForeground(new Color(0x9C, 0xC9, 0xB1));
+        keys.setAlignmentX(Component.LEFT_ALIGNMENT);
+        foot.add(updateBtn);
+        foot.add(Box.createVerticalStrut(10));
         foot.add(ver);
         foot.add(Box.createVerticalStrut(2));
         foot.add(keys);

@@ -303,6 +303,15 @@ public final class DataStore {
         String p = phone == null ? "" : phone.trim();
         String k = licenseKey == null ? "" : licenseKey.trim();
 
+        // If License Key left empty, automatically check Firebase pos_licenses/{deviceId}
+        if (k.isEmpty()) {
+            String cloudKey = firebase.fetchCloudLicenseKey(deviceId);
+            if (!cloudKey.isEmpty() && LicenseEngine.verify(deviceId, cloudKey, LocalDate.now()).isFullAccess()) {
+                k = cloudKey;
+                AppLogger.get().info("LicenseCloud", "Auto-recovered valid license from Firebase", "DeviceID: " + deviceId);
+            }
+        }
+
         if (!k.isEmpty()) {
             LicenseEngine.VerificationResult res = LicenseEngine.verify(deviceId, k, LocalDate.now());
             if (!res.isFullAccess()) {
@@ -317,6 +326,9 @@ public final class DataStore {
             }
             recomputeLicense();
             save();
+            final String expStr = res.expiryDate != null ? res.expiryDate.toString() : "";
+            final String normKey = res.normalizedKey;
+            runCloudLicenseAsync(() -> firebase.upsertCloudLicense(deviceId, p, normKey, expStr));
             AppLogger.get().info("License", "Full Access activated", "Phone: " + p + " | Days left: " + license.daysRemaining);
             notifyChanged();
             return license;
@@ -334,9 +346,32 @@ public final class DataStore {
         settings.appLockEnabled = false;
         recomputeLicense();
         save();
+        runCloudLicenseAsync(() -> firebase.upsertCloudLicense(deviceId, p, "", ""));
         AppLogger.get().info("License", "Signed in with Free Tier mode", "Phone: " + p);
         notifyChanged();
         return license;
+    }
+
+    /** Background check on startup: unlocks Full Access if admin issued a license via POS License. */
+    public boolean checkCloudLicenseSilently() {
+        String cloudKey = firebase.fetchCloudLicenseKey(deviceId);
+        if (cloudKey.isEmpty()) return false;
+        LicenseEngine.VerificationResult res = LicenseEngine.verify(deviceId, cloudKey, LocalDate.now());
+        if (!res.isFullAccess()) return false;
+        synchronized (this) {
+            settings.licenseKey = res.normalizedKey;
+            recomputeLicense();
+            save();
+        }
+        AppLogger.get().info("LicenseCloud", "Auto-activated Full Access from Firebase", "Days left: " + license.daysRemaining);
+        notifyChanged();
+        return true;
+    }
+
+    private void runCloudLicenseAsync(Runnable task) {
+        Thread t = new Thread(task, "CloudLicenseSync");
+        t.setDaemon(true);
+        t.start();
     }
 
     public synchronized void updateSettings(ShopSettings updated) {

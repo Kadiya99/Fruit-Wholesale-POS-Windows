@@ -31,14 +31,14 @@ jobs:
 
       - name: Package executable JAR and Windows launcher
         run: |
-          jar cfe dist/FruitWholesalePOS-v1.1.2.jar com.fruitpos.desktop.MainFrame -C build/classes .
-          printf '@echo off\r\nstart "" javaw -jar "%%~dp0FruitWholesalePOS-v1.1.2.jar"\r\n' > dist/Run-POS.bat
+          jar cfe dist/FruitWholesalePOS-v1.1.3.jar com.fruitpos.desktop.MainFrame -C build/classes .
+          printf '@echo off\r\nstart "" javaw -jar "%%~dp0FruitWholesalePOS-v1.1.3.jar"\r\n' > dist/Run-POS.bat
 
       - name: Upload Windows JAR artifact
         uses: actions/upload-artifact@v4
         with:
           name: fruit-wholesale-pos-windows-jar
           path: |
-            dist/FruitWholesalePOS-v1.1.2.jar
+            dist/FruitWholesalePOS-v1.1.3.jar
             dist/Run-POS.bat
           if-no-files-found: error

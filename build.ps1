@@ -4,7 +4,7 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SrcDir = Join-Path $Root "src"
 $BuildDir = Join-Path $Root "build\classes"
 $DistDir = Join-Path $Root "dist"
-$JarPath = Join-Path $DistDir "FruitWholesalePOS-v1.1.2.jar"
+$JarPath = Join-Path $DistDir "FruitWholesalePOS-v1.1.3.jar"
 
 if (Test-Path $BuildDir) { Remove-Item -Recurse -Force $BuildDir }
 New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
@@ -26,7 +26,7 @@ if ($LASTEXITCODE -ne 0) { throw "jar packaging failed" }
 $BatPath = Join-Path $DistDir "Run-POS.bat"
 @"
 @echo off
-start "" javaw -jar "%~dp0FruitWholesalePOS-v1.1.2.jar"
+start "" javaw -jar "%~dp0FruitWholesalePOS-v1.1.3.jar"
 "@ | Set-Content -Encoding ASCII -Path $BatPath
 
 Write-Host ""

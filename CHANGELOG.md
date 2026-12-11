@@ -4,6 +4,17 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.1.3] — 2026-12-11
+
+### ✨ New Features
+- **Firebase Cloud License Sync & Auto-Restore on Reinstall**:
+  - Saves active license keys to Firebase Firestore (`pos_licenses/{deviceId}`) and registers new Free Tier users as **Pending** so they appear immediately in **POS License**.
+  - On reinstall or reopen, entering your phone number and clicking **Continue** automatically checks Firebase, verifies your license, and unlocks **Full Access** straight into the app.
+- **Automatic Update Check & One-Click JAR Installer**:
+  - Automatically checks GitHub Releases on startup and adds a **Check for Updates** button in the left sidebar with release notes, live download progress, and automatic `.jar` install & relaunch.
+
+---
+
 ## [v1.1.2] — 2026-12-11 (Initial Windows Desktop Release)
 
 ### ✨ Core Desktop Release (Full Feature Parity with Android POS v1.1.2)

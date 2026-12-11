@@ -14,13 +14,13 @@ java -cp "build\classes" com.fruitpos.desktop.PosDesktopTest
 if errorlevel 1 exit /b 1
 
 echo Packaging executable JAR...
-jar cfe "dist\FruitWholesalePOS-v1.1.2.jar" com.fruitpos.desktop.MainFrame -C "build\classes" .
+jar cfe "dist\FruitWholesalePOS-v1.1.3.jar" com.fruitpos.desktop.MainFrame -C "build\classes" .
 if errorlevel 1 exit /b 1
 
 > "dist\Run-POS.bat" echo @echo off
->> "dist\Run-POS.bat" echo start "" javaw -jar "%%~dp0FruitWholesalePOS-v1.1.2.jar"
+>> "dist\Run-POS.bat" echo start "" javaw -jar "%%~dp0FruitWholesalePOS-v1.1.3.jar"
 
 echo.
 echo Build succeeded!
-echo JAR: %cd%\dist\FruitWholesalePOS-v1.1.2.jar
+echo JAR: %cd%\dist\FruitWholesalePOS-v1.1.3.jar
 echo BAT: %cd%\dist\Run-POS.bat

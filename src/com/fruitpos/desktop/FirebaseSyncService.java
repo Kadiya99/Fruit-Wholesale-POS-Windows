@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class FirebaseSyncService {
     private static final String ANDROID_PACKAGE = "com.fruitpos.fruit_wholesale_pos";
+    private static final String DEFAULT_LICENSE_PROJECT_ID = "fruit-wholesale-pos";
     private static final int ROWS_PER_CHUNK = 250;
     private static final String[] TABLES = {
             "fruit_catalog",
@@ -554,6 +555,121 @@ public final class FirebaseSyncService {
         store.notifyChanged();
         AppLogger.get().info("Firebase", "Firestore restore completed", "UID: " + uid + " | Snapshot: " + updatedAt);
         return updatedAt;
+    }
+
+    // ==================== CLOUD LICENSE REGISTRY (pos_licenses/{deviceId}) ====================
+
+    private String licenseProjectId() {
+        return !projectId.trim().isEmpty() ? projectId.trim() : DEFAULT_LICENSE_PROJECT_ID;
+    }
+
+    private String licenseDocUrl(String deviceId) {
+        String norm = LicenseEngine.normalizeDeviceId(deviceId);
+        return "https://firestore.googleapis.com/v1/projects/" + urlEnc(licenseProjectId())
+                + "/databases/(default)/documents/pos_licenses/" + urlEnc(norm);
+    }
+
+    private static String normalizePhoneDigits(String phone) {
+        if (phone == null) return "";
+        String digits = phone.replaceAll("\\D", "");
+        return digits.length() > 9 ? digits.substring(digits.length() - 9) : digits;
+    }
+
+    /**
+     * Queries Firebase `pos_licenses/{deviceId}` for an issued license key.
+     * Returns empty string if not found or offline (fast 6s timeout).
+     */
+    @SuppressWarnings("unchecked")
+    public String fetchCloudLicenseKey(String deviceId) {
+        String norm = LicenseEngine.normalizeDeviceId(deviceId);
+        if (norm.isEmpty()) return "";
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(licenseDocUrl(norm)))
+                    .timeout(Duration.ofSeconds(6))
+                    .GET()
+                    .build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (res.statusCode() == 404 || res.statusCode() >= 400) return "";
+            Map<String, Object> root = MiniJson.parseObject(res.body());
+            Object fieldsObj = root.get("fields");
+            if (fieldsObj instanceof Map<?, ?>) {
+                Map<String, Object> plain = fromFirestoreFields((Map<String, Object>) fieldsObj);
+                return MiniJson.str(plain, "license_key", "").trim().toUpperCase();
+            }
+        } catch (Exception e) {
+            AppLogger.get().warn("LicenseCloud", "Cloud license lookup skipped/offline", e.getMessage());
+        }
+        return "";
+    }
+
+    /**
+     * Saves an active license key or registers a pending new-user request in `pos_licenses/{deviceId}`
+     * so reinstalls auto-unlock and the POS License app can see new Windows users immediately.
+     */
+    @SuppressWarnings("unchecked")
+    public void upsertCloudLicense(String deviceId, String phone, String licenseKey, String expiryDate) {
+        String norm = LicenseEngine.normalizeDeviceId(deviceId);
+        if (norm.isEmpty()) return;
+        String cleanKey = licenseKey == null ? "" : licenseKey.trim().toUpperCase();
+        boolean isIssued = !cleanKey.isEmpty();
+        String nowIso = LocalDateTime.now().withNano(0).toString();
+        try {
+            Map<String, Object> existing = null;
+            try {
+                HttpRequest getReq = HttpRequest.newBuilder(URI.create(licenseDocUrl(norm)))
+                        .timeout(Duration.ofSeconds(6))
+                        .GET()
+                        .build();
+                HttpResponse<String> getRes = http.send(getReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (getRes.statusCode() == 200) {
+                    Map<String, Object> root = MiniJson.parseObject(getRes.body());
+                    if (root.get("fields") instanceof Map<?, ?>) {
+                        existing = fromFirestoreFields((Map<String, Object>) root.get("fields"));
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            // Never overwrite an already-valid issued license in Firebase with a pending entry
+            if (!isIssued && existing != null) {
+                String existingKey = MiniJson.str(existing, "license_key", "").trim();
+                if (!existingKey.isEmpty()
+                        && LicenseEngine.verify(norm, existingKey, java.time.LocalDate.now()).isFullAccess()) {
+                    return;
+                }
+            }
+
+            String prevReq = existing != null ? MiniJson.str(existing, "requested_at", "") : "";
+            String prevIss = existing != null ? MiniJson.str(existing, "issued_at", "") : "";
+
+            Map<String, Object> doc = new LinkedHashMap<>();
+            doc.put("device_id", norm);
+            doc.put("phone", phone == null ? "" : phone.trim());
+            doc.put("phone_normalized", normalizePhoneDigits(phone));
+            doc.put("platform", "windows");
+            doc.put("app_version", Models.APP_VERSION);
+            doc.put("license_key", cleanKey);
+            doc.put("status", isIssued ? "issued" : "pending");
+            doc.put("expiry_date", expiryDate == null ? "" : expiryDate);
+            doc.put("requested_at", !prevReq.isEmpty() ? prevReq : nowIso);
+            doc.put("issued_at", isIssued ? (!prevIss.isEmpty() ? prevIss : nowIso) : "");
+            doc.put("updated_at", nowIso);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("fields", toFirestoreFields(doc));
+            HttpRequest patchReq = HttpRequest.newBuilder(URI.create(licenseDocUrl(norm)))
+                    .timeout(Duration.ofSeconds(7))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(MiniJson.stringify(payload, false), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> patchRes = http.send(patchReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (patchRes.statusCode() < 400) {
+                AppLogger.get().info("LicenseCloud",
+                        isIssued ? "Saved active license to Firebase" : "Registered pending license request in Firebase",
+                        "DeviceID: " + norm);
+            }
+        } catch (Exception e) {
+            AppLogger.get().warn("LicenseCloud", "Could not update cloud license", e.getMessage());
+        }
     }
 
     private String firestoreBaseUrl() {

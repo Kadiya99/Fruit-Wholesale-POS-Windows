@@ -54,7 +54,7 @@ public final class PhoneSignInDialog extends JDialog {
                 ? "Valid until " + store.license.expiryDate + " (" + store.license.daysRemaining + " days remaining)"
                 : (store.license.isExpired()
                         ? "Your 365-day license has expired. Renew below or continue in Free Tier."
-                        : "Enter a license key for Full Access, or leave empty to continue in Free Tier."));
+                        : "Enter your phone & tap Continue — any saved Firebase license activates automatically!"));
         planLbl.setFont(UiTheme.uiFont(Font.PLAIN, 12));
         planLbl.setForeground(UiTheme.muted(dark));
         planLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -179,18 +179,38 @@ public final class PhoneSignInDialog extends JDialog {
                 errorLbl.setText("Please enter a valid phone number.");
                 return;
             }
-            LicenseEngine.VerificationResult res = store.completePhoneSignIn(phone, key);
-            if (!key.isEmpty() && !res.isFullAccess()) {
-                errorLbl.setText(res.isExpired()
-                        ? "This license key has expired. Send Device ID to " + LicenseEngine.LICENSE_SMS_NUMBER + " to renew."
-                        : "Invalid license key for this Device ID.");
-                return;
-            }
-            if (res.isFullAccess()) {
-                JOptionPane.showMessageDialog(this, "Full Access unlocked until " + res.expiryDate + "!");
-            }
-            completed = true;
-            dispose();
+            contBtn.setEnabled(false);
+            errorLbl.setForeground(UiTheme.ACCENT_BLUE);
+            errorLbl.setText(key.isEmpty() ? "Checking Firebase license..." : "Verifying license key...");
+            new SwingWorker<LicenseEngine.VerificationResult, Void>() {
+                @Override protected LicenseEngine.VerificationResult doInBackground() {
+                    return store.completePhoneSignIn(phone, key);
+                }
+                @Override protected void done() {
+                    contBtn.setEnabled(true);
+                    try {
+                        LicenseEngine.VerificationResult res = get();
+                        if (!key.isEmpty() && !res.isFullAccess()) {
+                            errorLbl.setForeground(UiTheme.ACCENT_RED);
+                            errorLbl.setText(res.isExpired()
+                                    ? "This license key has expired. Send Device ID to " + LicenseEngine.LICENSE_SMS_NUMBER + " to renew."
+                                    : "Invalid license key for this Device ID.");
+                            return;
+                        }
+                        if (res.isFullAccess()) {
+                            String msg = key.isEmpty()
+                                    ? "License verified automatically from Firebase!\nFull Access unlocked until " + res.expiryDate + "!"
+                                    : "Full Access unlocked until " + res.expiryDate + "!";
+                            JOptionPane.showMessageDialog(PhoneSignInDialog.this, msg);
+                        }
+                        completed = true;
+                        dispose();
+                    } catch (Exception ex) {
+                        errorLbl.setForeground(UiTheme.ACCENT_RED);
+                        errorLbl.setText("Sign-in error: " + ex.getMessage());
+                    }
+                }
+            }.execute();
         });
         btnRow.add(contBtn);
 
