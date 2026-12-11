@@ -599,9 +599,11 @@ public final class Models {
         public boolean footerBold = true;
         public boolean footerItalic = false;
         public boolean footerUnderline = false;
-        public String printerType = "wifi"; // wifi | windows
+        public String printerType = "wifi"; // usb | wifi | windows
         public String printerIp = "192.168.1.100";
         public int printerPort = 9100;
+        public String usbPrinterName = "";
+        public String usbPortPath = "";
         public String windowsPrinterName = "";
         public int paperWidthMm = 80; // 58 | 80
         public int printContrast = 55;
@@ -650,6 +652,8 @@ public final class Models {
             m.put("printer_type", printerType);
             m.put("printer_ip", printerIp);
             m.put("printer_port", printerPort);
+            m.put("usb_printer_name", usbPrinterName);
+            m.put("usb_port_path", usbPortPath);
             m.put("windows_printer_name", windowsPrinterName);
             m.put("paper_width_mm", paperWidthMm);
             m.put("print_contrast", printContrast);
@@ -694,6 +698,8 @@ public final class Models {
             s.printerType = MiniJson.str(m, "printer_type", "wifi");
             s.printerIp = MiniJson.str(m, "printer_ip", "192.168.1.100");
             s.printerPort = MiniJson.numInt(m, "printer_port", 9100);
+            s.usbPrinterName = MiniJson.str(m, "usb_printer_name", "");
+            s.usbPortPath = MiniJson.str(m, "usb_port_path", "");
             s.windowsPrinterName = MiniJson.str(m, "windows_printer_name", "");
             s.paperWidthMm = MiniJson.numInt(m, "paper_width_mm", 80) == 58 ? 58 : 80;
             s.printContrast = Math.max(0, Math.min(100, MiniJson.numInt(m, "print_contrast", 55)));

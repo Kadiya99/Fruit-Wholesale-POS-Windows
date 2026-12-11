@@ -3,8 +3,15 @@ package com.fruitpos.desktop;
 import com.fruitpos.desktop.Models.*;
 
 import javax.imageio.ImageIO;
+import javax.print.Doc;
+import javax.print.DocFlavor;
+import javax.print.DocPrintJob;
 import javax.print.PrintService;
 import javax.print.PrintServiceLookup;
+import javax.print.SimpleDoc;
+import javax.print.attribute.HashPrintRequestAttributeSet;
+import javax.print.attribute.PrintRequestAttributeSet;
+import javax.print.attribute.standard.JobName;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
@@ -190,11 +197,21 @@ public final class ReceiptPrinter {
     }
 
     public static BufferedImage renderTestPrint(ShopSettings settings, Strings s) {
+        String target;
+        if ("usb".equals(settings.printerType)) {
+            target = !settings.usbPortPath.trim().isEmpty()
+                    ? "USB Port: " + settings.usbPortPath.trim()
+                    : "USB RAW: " + (settings.usbPrinterName.isEmpty() ? "(Auto/Default)" : settings.usbPrinterName);
+        } else if ("windows".equals(settings.printerType)) {
+            target = "Windows: " + (settings.windowsPrinterName.isEmpty() ? "(Default)" : settings.windowsPrinterName);
+        } else {
+            target = "Wi-Fi: " + settings.printerIp + ":" + settings.printerPort;
+        }
         return renderReportReceipt(
                 s.t("පරීක්ෂණ මුද්‍රණය", "TEST PRINT"),
                 DATE_FMT.format(java.time.LocalDate.now()),
                 Arrays.asList(
-                        "Printer: " + ("windows".equals(settings.printerType) ? settings.windowsPrinterName : settings.printerIp + ":" + settings.printerPort),
+                        "Printer: " + target,
                         "Paper: " + settings.paperWidthMm + "mm",
                         "Contrast: " + settings.printContrast + "%",
                         "Sinhala OK: පළතුරු හෝල්සේල් POS v" + Models.APP_VERSION
@@ -337,12 +354,79 @@ public final class ReceiptPrinter {
     }
 
     public static void printUsingSettings(BufferedImage img, ShopSettings settings) throws Exception {
-        if ("windows".equals(settings.printerType)) {
+        if ("usb".equals(settings.printerType)) {
+            byte[] esc = encodeToEscPos(img, settings.printContrast);
+            printUsbRawEscPos(settings.usbPrinterName, settings.usbPortPath, esc);
+        } else if ("windows".equals(settings.printerType)) {
             printWindowsPrinter(img, settings.windowsPrinterName);
         } else {
             byte[] esc = encodeToEscPos(img, settings.printContrast);
             printWifiTcp(settings.printerIp, settings.printerPort, esc);
         }
+    }
+
+    /**
+     * Sends raw ESC/POS raster bytes + auto-cut directly to a USB Thermal Printer:
+     * 1) If portPath is provided (e.g., COM3, \\.\COM3, \\localhost\POS80), writes directly to the port.
+     * 2) Otherwise sends RAW bytes via Windows USB Print Spooler (DocFlavor.BYTE_ARRAY.AUTOSENSE).
+     */
+    public static void printUsbRawEscPos(String printerName, String portPath, byte[] escPosBytes) throws Exception {
+        String port = portPath == null ? "" : portPath.trim();
+        if (!port.isEmpty()) {
+            String normalized = port.matches("(?i)^COM\\d+$") ? ("\\\\.\\" + port.toUpperCase()) : port;
+            try (FileOutputStream fos = new FileOutputStream(normalized)) {
+                int chunk = 4096;
+                for (int off = 0; off < escPosBytes.length; off += chunk) {
+                    int len = Math.min(chunk, escPosBytes.length - off);
+                    fos.write(escPosBytes, off, len);
+                    fos.flush();
+                }
+                Thread.sleep(150);
+                AppLogger.get().info("Printer", "USB direct port print succeeded",
+                        normalized + " (" + escPosBytes.length + " bytes)");
+                return;
+            } catch (Exception e) {
+                AppLogger.get().error("Printer", "USB direct port print failed (" + normalized + ")", e);
+                throw new IOException("USB port print failed (" + normalized + "): " + e.getMessage(), e);
+            }
+        }
+
+        PrintService target = findPrintService(printerName);
+        if (target == null) {
+            throw new IllegalArgumentException(
+                    "No USB thermal printer found. Select your USB printer in Settings or enter its COM port (e.g. COM3).");
+        }
+        try {
+            DocPrintJob job = target.createPrintJob();
+            Doc doc = new SimpleDoc(escPosBytes, DocFlavor.BYTE_ARRAY.AUTOSENSE, null);
+            PrintRequestAttributeSet attrs = new HashPrintRequestAttributeSet();
+            attrs.add(new JobName("Fruit Wholesale POS Receipt", Locale.getDefault()));
+            job.print(doc, attrs);
+            AppLogger.get().info("Printer", "USB RAW ESC/POS print succeeded",
+                    target.getName() + " (" + escPosBytes.length + " bytes)");
+        } catch (Exception e) {
+            AppLogger.get().error("Printer", "USB RAW ESC/POS print failed (" + target.getName() + ")", e);
+            throw e;
+        }
+    }
+
+    private static PrintService findPrintService(String printerName) {
+        PrintService[] services = PrintServiceLookup.lookupPrintServices(null, null);
+        if (printerName != null && !printerName.trim().isEmpty()) {
+            for (PrintService ps : services) {
+                if (ps.getName().equalsIgnoreCase(printerName.trim())) return ps;
+            }
+        }
+        // Auto-detect common USB thermal printer names if user left selection blank
+        for (PrintService ps : services) {
+            String n = ps.getName().toLowerCase();
+            if (n.contains("pos") || n.contains("thermal") || n.contains("receipt")
+                    || n.contains("xprinter") || n.contains("epson") || n.contains("rongta")
+                    || n.contains("58") || n.contains("80")) {
+                return ps;
+            }
+        }
+        return PrintServiceLookup.lookupDefaultPrintService();
     }
 
     public static void printWifiTcp(String ip, int port, byte[] escPosBytes) throws Exception {
@@ -396,21 +480,24 @@ public final class ReceiptPrinter {
     }
 
     public static void showPreviewDialog(Component parent, DataStore store, BufferedImage img, String title) {
+        boolean dark = store.settings.darkMode;
         Window owner = SwingUtilities.getWindowAncestor(parent);
         JDialog dlg = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
         dlg.setSize(480, 680);
         dlg.setLocationRelativeTo(parent);
-        dlg.setLayout(new BorderLayout(8, 8));
+        JPanel root = new JPanel(new BorderLayout(8, 8));
+        root.setBackground(UiTheme.bg(dark));
 
         JLabel preview = new JLabel(new ImageIcon(img));
         preview.setHorizontalAlignment(SwingConstants.CENTER);
-        JScrollPane sp = new JScrollPane(preview);
-        sp.getViewport().setBackground(new Color(0xE8, 0xEC, 0xEA));
-        dlg.add(sp, BorderLayout.CENTER);
+        JScrollPane sp = UiTheme.styledScroll(preview, dark);
+        sp.getViewport().setBackground(dark ? new Color(0x1E, 0x26, 0x22) : new Color(0xE8, 0xEC, 0xEA));
+        root.add(sp, BorderLayout.CENTER);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
+        actions.setOpaque(false);
         actions.setBorder(new EmptyBorder(4, 8, 4, 8));
-        JButton savePng = UiTheme.secondaryButton("Save PNG");
+        JButton savePng = UiTheme.secondaryButton("Save PNG", dark);
         savePng.addActionListener(e -> {
             JFileChooser fc = new JFileChooser();
             fc.setSelectedFile(new File(title.replaceAll("[^a-zA-Z0-9_-]", "_") + ".png"));
@@ -434,13 +521,14 @@ public final class ReceiptPrinter {
             }
         });
 
-        JButton closeBtn = UiTheme.secondaryButton(store.strings().close());
+        JButton closeBtn = UiTheme.secondaryButton(store.strings().close(), dark);
         closeBtn.addActionListener(e -> dlg.dispose());
 
         actions.add(savePng);
         actions.add(printBtn);
         actions.add(closeBtn);
-        dlg.add(actions, BorderLayout.SOUTH);
+        root.add(actions, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
         dlg.setVisible(true);
     }
 }

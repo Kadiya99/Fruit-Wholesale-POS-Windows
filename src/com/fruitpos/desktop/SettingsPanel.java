@@ -183,27 +183,60 @@ public final class SettingsPanel extends JPanel {
         content.add(proCard);
         content.add(Box.createVerticalStrut(12));
 
-        // 4. Thermal Printer Settings (Wi-Fi ESC/POS or Windows System Printer)
+        // 4. Thermal Printer Settings (USB RAW ESC/POS, Wi-Fi ESC/POS, or Windows GDI Printer)
         JPanel prCard = UiTheme.cardPanel(dark);
         prCard.setLayout(new BorderLayout(0, 10));
         prCard.setAlignmentX(Component.LEFT_ALIGNMENT);
-        prCard.add(sectionHeader("Thermal Printer & Receipt Header", dark), BorderLayout.NORTH);
+        prCard.add(sectionHeader("Thermal Printer (USB / Wi-Fi / Windows) & Receipt Header", dark), BorderLayout.NORTH);
 
         JPanel prGrid = new JPanel(new GridLayout(0, 2, 12, 8));
         prGrid.setOpaque(false);
 
-        JComboBox<String> prTypeCb = new JComboBox<>(new String[]{"Wi-Fi ESC/POS (TCP/IP)", "Windows System Printer"});
+        JComboBox<String> prTypeCb = new JComboBox<>(new String[]{
+                "USB Thermal Printer (RAW ESC/POS)",
+                "Wi-Fi ESC/POS (TCP/IP)",
+                "Windows System Printer (GDI)"
+        });
         UiTheme.styleCombo(prTypeCb, dark);
-        prTypeCb.setSelectedIndex("windows".equals(cfg.printerType) ? 1 : 0);
+        if ("usb".equals(cfg.printerType)) prTypeCb.setSelectedIndex(0);
+        else if ("windows".equals(cfg.printerType)) prTypeCb.setSelectedIndex(2);
+        else prTypeCb.setSelectedIndex(1);
+
+        JComboBox<String> usbPrCb = new JComboBox<>();
+        UiTheme.styleCombo(usbPrCb, dark);
+        JComboBox<String> winPrCb = new JComboBox<>();
+        UiTheme.styleCombo(winPrCb, dark);
+        Runnable populatePrinters = () -> {
+            Object curUsb = usbPrCb.getSelectedItem();
+            Object curWin = winPrCb.getSelectedItem();
+            usbPrCb.removeAllItems();
+            winPrCb.removeAllItems();
+            usbPrCb.addItem("");
+            winPrCb.addItem("");
+            for (String wp : ReceiptPrinter.listWindowsPrinters()) {
+                usbPrCb.addItem(wp);
+                winPrCb.addItem(wp);
+            }
+            usbPrCb.setSelectedItem(curUsb != null && !String.valueOf(curUsb).isEmpty() ? curUsb : cfg.usbPrinterName);
+            winPrCb.setSelectedItem(curWin != null && !String.valueOf(curWin).isEmpty() ? curWin : cfg.windowsPrinterName);
+        };
+        populatePrinters.run();
+
+        JButton refreshPrBtn = UiTheme.secondaryButton("Refresh", dark);
+        refreshPrBtn.addActionListener(e -> populatePrinters.run());
+        JPanel usbRow = new JPanel(new BorderLayout(6, 0));
+        usbRow.setOpaque(false);
+        usbRow.add(usbPrCb, BorderLayout.CENTER);
+        usbRow.add(refreshPrBtn, BorderLayout.EAST);
+
+        JTextField usbPortF = new JTextField(cfg.usbPortPath);
+        UiTheme.styleField(usbPortF, dark);
+        usbPortF.setToolTipText("Optional: e.g. COM3 or \\\\localhost\\POS80 (leave empty to use the selected USB printer queue above)");
+
         JTextField ipF = new JTextField(cfg.printerIp);
         UiTheme.styleField(ipF, dark);
         JTextField portF = new JTextField(String.valueOf(cfg.printerPort));
         UiTheme.styleField(portF, dark);
-        JComboBox<String> winPrCb = new JComboBox<>();
-        UiTheme.styleCombo(winPrCb, dark);
-        winPrCb.addItem("");
-        for (String wp : ReceiptPrinter.listWindowsPrinters()) winPrCb.addItem(wp);
-        winPrCb.setSelectedItem(cfg.windowsPrinterName);
         JComboBox<String> paperCb = new JComboBox<>(new String[]{"80mm (576px)", "58mm (384px)"});
         UiTheme.styleCombo(paperCb, dark);
         paperCb.setSelectedIndex(cfg.paperWidthMm == 58 ? 1 : 0);
@@ -232,9 +265,11 @@ public final class SettingsPanel extends JPanel {
                 this, store, ReceiptPrinter.renderTestPrint(store.settings, s), "Test_Print"));
 
         prGrid.add(styledLabel("Printer Type:", dark)); prGrid.add(prTypeCb);
+        prGrid.add(styledLabel("USB Thermal Printer (RAW ESC/POS):", dark)); prGrid.add(usbRow);
+        prGrid.add(styledLabel("Direct USB / COM Port (Optional, e.g. COM3):", dark)); prGrid.add(usbPortF);
         prGrid.add(styledLabel("Wi-Fi Printer IP:", dark)); prGrid.add(ipF);
         prGrid.add(styledLabel("Wi-Fi Printer Port:", dark)); prGrid.add(portF);
-        prGrid.add(styledLabel("Windows Printer:", dark)); prGrid.add(winPrCb);
+        prGrid.add(styledLabel("Windows System Printer (GDI):", dark)); prGrid.add(winPrCb);
         prGrid.add(styledLabel("Paper Width:", dark)); prGrid.add(paperCb);
         prGrid.add(contrastLbl); prGrid.add(contrastSl);
         prGrid.add(styledLabel("Thermal Header Image Path:", dark)); prGrid.add(headerRow);
@@ -338,10 +373,13 @@ public final class SettingsPanel extends JPanel {
                     return;
                 }
             }
-            next.printerType = prTypeCb.getSelectedIndex() == 1 ? "windows" : "wifi";
+            int pIdx = prTypeCb.getSelectedIndex();
+            next.printerType = pIdx == 0 ? "usb" : (pIdx == 2 ? "windows" : "wifi");
+            next.usbPrinterName = usbPrCb.getSelectedItem() == null ? "" : String.valueOf(usbPrCb.getSelectedItem());
+            next.usbPortPath = usbPortF.getText().trim();
             next.printerIp = ipF.getText().trim();
             try { next.printerPort = Integer.parseInt(portF.getText().trim()); } catch (Exception ignored) {}
-            next.windowsPrinterName = String.valueOf(winPrCb.getSelectedItem());
+            next.windowsPrinterName = winPrCb.getSelectedItem() == null ? "" : String.valueOf(winPrCb.getSelectedItem());
             next.paperWidthMm = paperCb.getSelectedIndex() == 1 ? 58 : 80;
             next.printContrast = contrastSl.getValue();
             next.thermalHeaderPath = headerImgF.getText().trim();
