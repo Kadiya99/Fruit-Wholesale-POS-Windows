@@ -1,0 +1,1047 @@
+package com.fruitpos.desktop;
+
+import com.fruitpos.desktop.Models.*;
+import static com.fruitpos.desktop.Models.*;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/**
+ * Offline-first persistence & business-logic store for Fruit Wholesale POS (Windows .jar).
+ * Uses the exact same JSON schema as the Android POS app so backups are 100% interchangeable.
+ */
+public final class DataStore {
+    private static final DateTimeFormatter BATCH_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+    public final Path dataDir;
+    public final Path dbFile;
+    public final String deviceId;
+
+    public final List<FruitCatalogItem> fruits = new ArrayList<>();
+    public final List<Vendor> vendors = new ArrayList<>();
+    public final List<FruitBatch> batches = new ArrayList<>();
+    public final List<Customer> customers = new ArrayList<>();
+    public final List<Sale> sales = new ArrayList<>();
+    public final List<SaleReturn> saleReturns = new ArrayList<>();
+    public final List<CreditPayment> creditPayments = new ArrayList<>();
+    public final List<LaborPayment> laborPayments = new ArrayList<>();
+    public final List<VendorSettlement> settlements = new ArrayList<>();
+    public ShopSettings settings = new ShopSettings();
+    public LicenseEngine.VerificationResult license =
+            new LicenseEngine.VerificationResult(LicenseEngine.Status.NONE, null, 0, null);
+
+    private final List<Runnable> listeners = new ArrayList<>();
+
+    public DataStore(Path dataDir) {
+        this.dataDir = dataDir;
+        this.dbFile = dataDir.resolve("pos_data.json");
+        AppLogger.get().init(dataDir);
+        this.deviceId = LicenseEngine.resolveWindowsDeviceId(dataDir);
+        load();
+    }
+
+    public static Path defaultDataDir() {
+        return Paths.get(System.getProperty("user.home"), ".fruit_wholesale_pos");
+    }
+
+    public void addChangeListener(Runnable r) { listeners.add(r); }
+    public void notifyChanged() {
+        for (Runnable r : new ArrayList<>(listeners)) {
+            try { r.run(); } catch (Exception ignored) {}
+        }
+    }
+
+    public Strings strings() { return new Strings(settings.language); }
+    public boolean isFullAccess() { return license.isFullAccess(); }
+    public boolean isFreeTier() { return !license.isFullAccess(); }
+    public boolean isPhoneSignedIn() {
+        return settings.phoneSignInCompleted && !settings.signedInPhone.trim().isEmpty();
+    }
+
+    public void recomputeLicense() {
+        license = LicenseEngine.verify(deviceId, settings.licenseKey, LocalDate.now());
+    }
+
+    public synchronized void load() {
+        try {
+            Files.createDirectories(dataDir);
+            if (Files.exists(dbFile)) {
+                String raw = Files.readString(dbFile, StandardCharsets.UTF_8);
+                importFullBackupMap(MiniJson.parseObject(raw), false);
+            } else {
+                seedDefaultFruits();
+                save();
+            }
+        } catch (Exception e) {
+            AppLogger.get().error("Storage", "Failed to load local database", e);
+            if (fruits.isEmpty()) seedDefaultFruits();
+        }
+        recomputeLicense();
+        AppLogger.get().info("System", "Windows POS started (v" + APP_VERSION + ")",
+                "DeviceID: " + deviceId + " | Plan: " + (isFullAccess() ? "Full Access" : "Free Tier"));
+    }
+
+    private void seedDefaultFruits() {
+        if (!fruits.isEmpty()) return;
+        int id = 1;
+        String now = nowIso();
+        for (String raw : DEFAULT_FRUITS) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", id++);
+            m.put("name", raw);
+            m.put("created_at", now);
+            fruits.add(FruitCatalogItem.fromMap(m));
+        }
+    }
+
+    public synchronized void save() {
+        try {
+            Files.createDirectories(dataDir);
+            String json = MiniJson.stringify(exportFullBackupMap(true), true);
+            Path tmp = dataDir.resolve("pos_data.json.tmp");
+            Files.writeString(tmp, json, StandardCharsets.UTF_8);
+            Files.move(tmp, dbFile, StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception e) {
+            AppLogger.get().error("Storage", "Failed to save database", e);
+        }
+    }
+
+    public synchronized Map<String, Object> exportFullBackupMap(boolean includeLocalAccount) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("schema_version", 6);
+        map.put("exported_at", nowIso());
+        map.put("fruit_catalog", mapList(fruits, FruitCatalogItem::toMap));
+        map.put("vendors", mapList(vendors, Vendor::toMap));
+        map.put("fruit_batches", mapList(batches, FruitBatch::toMap));
+        map.put("customers", mapList(customers, Customer::toMap));
+        map.put("sales", mapList(sales, Sale::toMap));
+        map.put("vendor_settlements", mapList(settlements, VendorSettlement::toMap));
+        List<Map<String, Object>> allItems = new ArrayList<>();
+        for (Sale s : sales) {
+            for (SaleItem it : s.items) allItems.add(it.toMap());
+        }
+        map.put("sale_items", allItems);
+        map.put("sale_returns", mapList(saleReturns, SaleReturn::toMap));
+        map.put("credit_payments", mapList(creditPayments, CreditPayment::toMap));
+        map.put("labor_payments", mapList(laborPayments, LaborPayment::toMap));
+
+        Map<String, Object> settingsMap = settings.toMap();
+        if (!includeLocalAccount) {
+            settingsMap.remove("license_key");
+            settingsMap.remove("signed_in_phone");
+            settingsMap.remove("phone_sign_in_completed");
+        }
+        map.put("shop_settings", settingsMap);
+
+        Map<String, Object> branding = new LinkedHashMap<>();
+        branding.put("company_logo", encodeImageFile(settings.companyLogoPath));
+        branding.put("thermal_header", encodeImageFile(settings.thermalHeaderPath));
+        map.put("branding_images", branding);
+        return map;
+    }
+
+    @SuppressWarnings("unchecked")
+    public synchronized void importFullBackupMap(Map<String, Object> decoded, boolean preserveDeviceLicense) {
+        if (!decoded.containsKey("vendors")) {
+            throw new IllegalArgumentException("Invalid Fruit POS backup JSON file.");
+        }
+        String prevPhone = settings.signedInPhone;
+        boolean prevSignedIn = settings.phoneSignInCompleted;
+        String prevLicense = settings.licenseKey;
+
+        fruits.clear();
+        vendors.clear();
+        batches.clear();
+        customers.clear();
+        sales.clear();
+        saleReturns.clear();
+        creditPayments.clear();
+        laborPayments.clear();
+        settlements.clear();
+
+        for (Map<String, Object> r : readObjList(decoded.get("fruit_catalog"))) fruits.add(FruitCatalogItem.fromMap(r));
+        if (fruits.isEmpty()) seedDefaultFruits();
+
+        Map<Integer, Vendor> vendorMap = new HashMap<>();
+        for (Map<String, Object> r : readObjList(decoded.get("vendors"))) {
+            Vendor v = Vendor.fromMap(r);
+            vendors.add(v);
+            vendorMap.put(v.id, v);
+        }
+
+        for (Map<String, Object> r : readObjList(decoded.get("fruit_batches"))) {
+            FruitBatch b = FruitBatch.fromMap(r);
+            Vendor v = vendorMap.get(b.vendorId);
+            if (v != null) {
+                b.vendorName = v.name;
+                b.vendorArea = v.area;
+            }
+            batches.add(b);
+        }
+
+        Map<Integer, Customer> custMap = new HashMap<>();
+        for (Map<String, Object> r : readObjList(decoded.get("customers"))) {
+            Customer c = Customer.fromMap(r);
+            customers.add(c);
+            custMap.put(c.id, c);
+        }
+
+        Map<Integer, Sale> saleMap = new HashMap<>();
+        for (Map<String, Object> r : readObjList(decoded.get("sales"))) {
+            Sale s = Sale.fromMap(r);
+            sales.add(s);
+            saleMap.put(s.id, s);
+        }
+
+        Map<Integer, VendorSettlement> stMap = new HashMap<>();
+        for (Map<String, Object> r : readObjList(decoded.get("vendor_settlements"))) {
+            VendorSettlement st = VendorSettlement.fromMap(r);
+            Vendor v = vendorMap.get(st.vendorId);
+            if (v != null && st.vendorName.isEmpty()) st.vendorName = v.name;
+            settlements.add(st);
+            stMap.put(st.id, st);
+        }
+
+        for (Map<String, Object> r : readObjList(decoded.get("sale_items"))) {
+            SaleItem it = SaleItem.fromMap(r);
+            Vendor v = vendorMap.get(it.vendorId);
+            if (v != null && it.vendorName.isEmpty()) it.vendorName = v.name;
+            Sale parent = saleMap.get(it.saleId);
+            if (parent != null) parent.items.add(it);
+            if (it.settlementId != null && stMap.containsKey(it.settlementId)) {
+                stMap.get(it.settlementId).items.add(it);
+            }
+        }
+
+        for (Map<String, Object> r : readObjList(decoded.get("sale_returns"))) {
+            SaleReturn sr = SaleReturn.fromMap(r);
+            Vendor v = vendorMap.get(sr.vendorId);
+            if (v != null && sr.vendorName.isEmpty()) sr.vendorName = v.name;
+            saleReturns.add(sr);
+            if (sr.settlementId != null && stMap.containsKey(sr.settlementId)) {
+                stMap.get(sr.settlementId).returns.add(sr);
+            }
+        }
+
+        for (Map<String, Object> r : readObjList(decoded.get("credit_payments"))) {
+            CreditPayment cp = CreditPayment.fromMap(r);
+            Customer c = custMap.get(cp.customerId);
+            if (c != null && cp.customerName.isEmpty()) cp.customerName = c.displayLabel();
+            creditPayments.add(cp);
+        }
+
+        for (Map<String, Object> r : readObjList(decoded.get("labor_payments"))) {
+            laborPayments.add(LaborPayment.fromMap(r));
+        }
+
+        Object rawSettings = decoded.get("shop_settings");
+        if (rawSettings instanceof Map<?, ?>) {
+            settings = ShopSettings.fromMap((Map<String, Object>) rawSettings);
+            Object rawImages = decoded.get("branding_images");
+            if (rawImages instanceof Map<?, ?>) {
+                Map<String, Object> imgMap = (Map<String, Object>) rawImages;
+                String logo = restoreImageEntry(imgMap.get("company_logo"), "company_logo");
+                if (logo != null) settings.companyLogoPath = logo;
+                String header = restoreImageEntry(imgMap.get("thermal_header"), "thermal_header");
+                if (header != null) settings.thermalHeaderPath = header;
+            }
+        }
+
+        if (preserveDeviceLicense) {
+            settings.signedInPhone = prevPhone;
+            settings.phoneSignInCompleted = prevSignedIn;
+            settings.licenseKey = prevLicense;
+        }
+        recomputeLicense();
+    }
+
+    public synchronized void exportBackupToFile(Path target) throws IOException {
+        String json = MiniJson.stringify(exportFullBackupMap(false), true);
+        Files.writeString(target, json, StandardCharsets.UTF_8);
+        AppLogger.get().info("Backup", "Exported offline JSON backup", target.toString());
+    }
+
+    public synchronized void importBackupFromFile(Path source) throws IOException {
+        String raw = Files.readString(source, StandardCharsets.UTF_8);
+        importFullBackupMap(MiniJson.parseObject(raw), true);
+        save();
+        AppLogger.get().info("Backup", "Restored offline JSON backup", source.toString());
+        notifyChanged();
+    }
+
+    // -------------------- LICENSING & SETTINGS --------------------
+
+    public synchronized LicenseEngine.VerificationResult completePhoneSignIn(String phone, String licenseKey) {
+        String p = phone == null ? "" : phone.trim();
+        String k = licenseKey == null ? "" : licenseKey.trim();
+
+        if (!k.isEmpty()) {
+            LicenseEngine.VerificationResult res = LicenseEngine.verify(deviceId, k, LocalDate.now());
+            if (!res.isFullAccess()) {
+                AppLogger.get().warn("License", "Sign-in key rejected (" + res.status + ")", "Phone: " + p);
+                return res;
+            }
+            settings.signedInPhone = p;
+            settings.phoneSignInCompleted = true;
+            settings.licenseKey = res.normalizedKey;
+            if (settings.phones.isEmpty() || (settings.phones.size() == 1 && "077 123 4567".equals(settings.phones.get(0)))) {
+                settings.phones = new ArrayList<>(Collections.singletonList(p));
+            }
+            recomputeLicense();
+            save();
+            AppLogger.get().info("License", "Full Access activated", "Phone: " + p + " | Days left: " + license.daysRemaining);
+            notifyChanged();
+            return license;
+        }
+
+        settings.signedInPhone = p;
+        settings.phoneSignInCompleted = true;
+        settings.licenseKey = "";
+        if (settings.phones.isEmpty() || (settings.phones.size() == 1 && "077 123 4567".equals(settings.phones.get(0)))) {
+            settings.phones = new ArrayList<>(Collections.singletonList(p));
+        } else if (settings.phones.size() > 1) {
+            settings.phones = new ArrayList<>(Collections.singletonList(settings.phones.get(0)));
+        }
+        settings.autoRefreshSeconds = 0;
+        settings.appLockEnabled = false;
+        recomputeLicense();
+        save();
+        AppLogger.get().info("License", "Signed in with Free Tier mode", "Phone: " + p);
+        notifyChanged();
+        return license;
+    }
+
+    public synchronized void updateSettings(ShopSettings updated) {
+        if (isFreeTier()) {
+            if (updated.phones.size() > 1) {
+                updated.phones = new ArrayList<>(Collections.singletonList(updated.phones.get(0)));
+            }
+            updated.autoRefreshSeconds = 0;
+            updated.appLockEnabled = false;
+        }
+        this.settings = updated;
+        recomputeLicense();
+        save();
+        notifyChanged();
+    }
+
+    // -------------------- FRUIT CATALOG --------------------
+
+    public synchronized void addFruit(String nameSi, String nameEn) {
+        FruitCatalogItem f = new FruitCatalogItem();
+        f.id = nextId(fruits, x -> x.id);
+        f.nameSi = nameSi.trim();
+        f.nameEn = nameEn.trim();
+        f.name = (!f.nameSi.isEmpty() && !f.nameEn.isEmpty()) ? f.nameSi + " / " + f.nameEn
+                : (!f.nameSi.isEmpty() ? f.nameSi : f.nameEn);
+        f.createdAt = nowIso();
+        fruits.add(f);
+        save();
+        notifyChanged();
+    }
+
+    public synchronized void deleteFruit(int id) {
+        fruits.removeIf(f -> f.id == id);
+        save();
+        notifyChanged();
+    }
+
+    // -------------------- VENDORS & STOCKS --------------------
+
+    public synchronized Vendor addVendor(String name, String phone, String area) {
+        Vendor v = new Vendor();
+        v.id = nextId(vendors, x -> x.id);
+        v.name = name.trim();
+        v.phone = phone.trim();
+        v.area = area.trim();
+        v.createdAt = nowIso();
+        vendors.add(v);
+        vendors.sort(Comparator.comparing(a -> a.name.toLowerCase()));
+        save();
+        notifyChanged();
+        return v;
+    }
+
+    public synchronized void updateVendor(Vendor v) {
+        for (FruitBatch b : batches) {
+            if (b.vendorId == v.id) {
+                b.vendorName = v.name;
+                b.vendorArea = v.area;
+            }
+        }
+        vendors.sort(Comparator.comparing(a -> a.name.toLowerCase()));
+        save();
+        notifyChanged();
+    }
+
+    public synchronized String generateNextBatchCode(boolean purchased) {
+        String prefix = (purchased ? "PUR-" : "LOT-") + LocalDate.now().format(BATCH_DATE) + "-";
+        int count = 0;
+        for (FruitBatch b : batches) {
+            if (b.batchCode.startsWith(prefix)) count++;
+        }
+        return prefix + String.format("%03d", count + 1);
+    }
+
+    public synchronized FruitBatch addBatch(
+            String batchCode, int vendorId, String fruitName, String stockUnit,
+            String stockSource, double purchaseUnitCost, double purchaseTotalCost,
+            String supplierName, double quantity, String notes) {
+        Vendor v = findVendor(vendorId);
+        FruitBatch b = new FruitBatch();
+        b.id = nextId(batches, x -> x.id);
+        b.batchCode = batchCode.trim();
+        b.vendorId = vendorId;
+        b.vendorName = v != null ? v.name : "";
+        b.vendorArea = v != null ? v.area : "";
+        b.fruitName = fruitName.trim();
+        b.stockUnit = "boxes".equals(stockUnit) ? "boxes" : "kg";
+        b.stockSource = "purchased".equals(stockSource) ? "purchased" : "vendor";
+        b.purchaseUnitCost = b.isPurchased() ? purchaseUnitCost : 0.0;
+        b.purchaseTotalCost = b.isPurchased()
+                ? (purchaseTotalCost > 0 ? purchaseTotalCost : round2(purchaseUnitCost * quantity)) : 0.0;
+        b.supplierName = b.isPurchased() ? supplierName.trim() : "";
+        if (b.isBoxes()) {
+            b.initialCrates = (int) Math.round(quantity);
+            b.remainingCrates = b.initialCrates;
+        } else {
+            b.initialWeightKg = quantity;
+            b.remainingWeightKg = quantity;
+        }
+        b.notes = notes.trim();
+        b.isClosed = false;
+        b.receivedAt = nowIso();
+        batches.add(0, b);
+        save();
+        notifyChanged();
+        return b;
+    }
+
+    public synchronized void updateBatch(FruitBatch updated) {
+        Vendor v = findVendor(updated.vendorId);
+        if (v != null) {
+            updated.vendorName = v.name;
+            updated.vendorArea = v.area;
+        }
+        save();
+        notifyChanged();
+    }
+
+    public synchronized void closeBatch(int batchId) {
+        for (FruitBatch b : batches) {
+            if (b.id == batchId) {
+                b.isClosed = true;
+                break;
+            }
+        }
+        save();
+        notifyChanged();
+    }
+
+    public synchronized List<FruitBatch> getAvailableBatches() {
+        List<FruitBatch> out = new ArrayList<>();
+        for (FruitBatch b : batches) {
+            if (b.hasRemainingStock()) out.add(b);
+        }
+        return out;
+    }
+
+    public synchronized List<FruitBatch> getPurchasedBatches(LocalDate filterDate) {
+        List<FruitBatch> out = new ArrayList<>();
+        for (FruitBatch b : batches) {
+            if (!b.isPurchased()) continue;
+            if (filterDate != null && !parseIso(b.receivedAt).toLocalDate().equals(filterDate)) continue;
+            out.add(b);
+        }
+        return out;
+    }
+
+    public synchronized List<FruitBatch> getBatchesForVendor(int vendorId) {
+        List<FruitBatch> out = new ArrayList<>();
+        for (FruitBatch b : batches) {
+            if (b.vendorId == vendorId) out.add(b);
+        }
+        return out;
+    }
+
+    // -------------------- CUSTOMERS & CREDIT --------------------
+
+    public synchronized Customer addCustomer(String name, String phone, String shopName, double creditLimit) {
+        Customer c = new Customer();
+        c.id = nextId(customers, x -> x.id);
+        c.name = name.trim();
+        c.phone = phone.trim();
+        c.shopName = shopName.trim();
+        c.creditLimit = creditLimit;
+        c.outstandingBalance = 0.0;
+        c.createdAt = nowIso();
+        customers.add(c);
+        customers.sort(Comparator.comparing(a -> a.name.toLowerCase()));
+        save();
+        notifyChanged();
+        return c;
+    }
+
+    public synchronized void updateCustomer(Customer c) {
+        customers.sort(Comparator.comparing(a -> a.name.toLowerCase()));
+        save();
+        notifyChanged();
+    }
+
+    public synchronized double getTotalCustomerOutstanding() {
+        double sum = 0;
+        for (Customer c : customers) sum += c.outstandingBalance;
+        return sum;
+    }
+
+    public synchronized CreditPayment recordCreditPayment(Customer customer, double amount, String notes) {
+        double prev = customer.outstandingBalance;
+        double rem = Math.max(0.0, round2(prev - amount));
+
+        CreditPayment cp = new CreditPayment();
+        cp.id = nextId(creditPayments, x -> x.id);
+        cp.receiptNo = "#CR-" + (1000 + cp.id);
+        cp.customerId = customer.id;
+        cp.customerName = customer.displayLabel();
+        cp.amount = round2(amount);
+        cp.previousBalance = prev;
+        cp.remainingBalance = rem;
+        cp.notes = notes == null ? "" : notes.trim();
+        cp.paidAt = nowIso();
+
+        customer.outstandingBalance = rem;
+        creditPayments.add(0, cp);
+
+        // Allocate across oldest unpaid bills so Recent Bills updates automatically
+        List<Sale> unpaid = new ArrayList<>();
+        for (Sale s : sales) {
+            if (s.customerId != null && s.customerId == customer.id && s.remainingBalance() > 0.001) {
+                unpaid.add(s);
+            }
+        }
+        unpaid.sort(Comparator.comparing(a -> a.createdAt));
+        double left = amount;
+        for (Sale s : unpaid) {
+            if (left <= 0.001) break;
+            double open = s.remainingBalance();
+            double applied = Math.min(left, open);
+            s.settledCreditAmount = round2(s.settledCreditAmount + applied);
+            left -= applied;
+        }
+
+        save();
+        notifyChanged();
+        return cp;
+    }
+
+    public synchronized LaborPayment recordLaborPayment(String workerName, double amount, String notes) {
+        if (!isFullAccess()) throw new IllegalStateException("Labor Payment requires Full Access.");
+        LaborPayment lp = new LaborPayment();
+        lp.id = nextId(laborPayments, x -> x.id);
+        lp.voucherNo = "#LB-" + (1000 + lp.id);
+        lp.workerName = workerName.trim();
+        lp.amount = round2(amount);
+        lp.notes = notes == null ? "" : notes.trim();
+        lp.paidAt = nowIso();
+        laborPayments.add(0, lp);
+        save();
+        notifyChanged();
+        return lp;
+    }
+
+    // -------------------- SALES & RETURNS --------------------
+
+    public synchronized Sale completeSale(
+            Customer customer, String walkInName, String paymentMode,
+            List<SaleItem> items, double paidInput,
+            double laborCharge, double transportCharge, double discount, String notes) {
+        if (items.isEmpty()) throw new IllegalArgumentException("Bill has no items.");
+
+        double effLabor = isFullAccess() ? Math.max(0.0, laborCharge) : 0.0;
+        double effTransport = isFullAccess() ? Math.max(0.0, transportCharge) : 0.0;
+
+        // Validate stock first
+        for (SaleItem item : items) {
+            FruitBatch b = findBatch(item.batchId);
+            if (b == null) throw new IllegalStateException("Batch " + item.batchCode + " not found.");
+            if (b.isBoxes()) {
+                if (item.crates <= 0 || item.crates > b.remainingCrates) {
+                    throw new IllegalStateException("Insufficient stock in " + b.batchCode);
+                }
+            } else {
+                if (item.weightKg > b.remainingWeightKg + 0.001) {
+                    throw new IllegalStateException("Insufficient stock in " + b.batchCode);
+                }
+            }
+        }
+
+        // Deduct stock
+        for (SaleItem item : items) {
+            FruitBatch b = findBatch(item.batchId);
+            if (b.isBoxes()) {
+                b.remainingCrates = Math.max(0, b.remainingCrates - item.crates);
+                if (b.remainingCrates <= 0) b.isClosed = true;
+            } else {
+                b.remainingWeightKg = Math.max(0.0, b.remainingWeightKg - item.weightKg);
+                if (b.remainingWeightKg <= 0.001) {
+                    b.remainingWeightKg = 0.0;
+                    b.isClosed = true;
+                }
+            }
+        }
+
+        double itemsSub = 0;
+        double commTotal = 0;
+        for (SaleItem it : items) {
+            itemsSub += it.lineTotal;
+            commTotal += it.commissionAmount;
+        }
+        double gross = itemsSub + effLabor + effTransport;
+        double effDiscount = Math.max(0.0, Math.min(gross, discount));
+        double total = round2(Math.max(0.0, gross - effDiscount));
+
+        double actualPaid;
+        double balance;
+        if ("credit".equals(paymentMode)) {
+            actualPaid = 0.0;
+            balance = total;
+        } else if ("partial".equals(paymentMode)) {
+            actualPaid = Math.max(0.0, Math.min(total, paidInput));
+            balance = round2(Math.max(0.0, total - actualPaid));
+        } else {
+            actualPaid = total;
+            balance = 0.0;
+        }
+
+        Sale sale = new Sale();
+        sale.id = nextId(sales, x -> x.id);
+        sale.invoiceNo = "#INV-" + (10000 + sale.id);
+        sale.customerId = customer != null ? customer.id : null;
+        sale.customerName = customer != null ? customer.displayLabel() : walkInName;
+        sale.paymentMode = paymentMode;
+        sale.laborCharge = effLabor;
+        sale.transportCharge = effTransport;
+        sale.discount = effDiscount;
+        sale.totalAmount = total;
+        sale.paidAmount = actualPaid;
+        sale.balanceAmount = balance;
+        sale.commissionTotal = round2(commTotal);
+        sale.notes = notes == null ? "" : notes.trim();
+        sale.createdAt = nowIso();
+
+        int nextItemId = 1;
+        for (Sale s : sales) {
+            for (SaleItem si : s.items) {
+                if (si.id >= nextItemId) nextItemId = si.id + 1;
+            }
+        }
+        for (SaleItem it : items) {
+            it.id = nextItemId++;
+            it.saleId = sale.id;
+            sale.items.add(it);
+        }
+
+        sales.add(0, sale);
+        if (customer != null && balance > 0) {
+            customer.outstandingBalance = round2(customer.outstandingBalance + balance);
+        }
+        save();
+        notifyChanged();
+        return sale;
+    }
+
+    /** Recent bills for Dashboard: automatically excludes any bill that has been returned! */
+    public synchronized List<Sale> getRecentBillsExcludingReturned() {
+        Set<Integer> returnedSaleIds = new HashSet<>();
+        for (SaleReturn r : saleReturns) returnedSaleIds.add(r.saleId);
+        List<Sale> out = new ArrayList<>();
+        for (Sale s : sales) {
+            if (!returnedSaleIds.contains(s.id)) out.add(s);
+            if (out.size() >= 50) break;
+        }
+        return out;
+    }
+
+    public synchronized double getReturnedWeightForItem(int saleItemId) {
+        double sum = 0;
+        for (SaleReturn r : saleReturns) {
+            if (r.saleItemId == saleItemId) sum += r.weightKg;
+        }
+        return sum;
+    }
+
+    public synchronized int getReturnedCratesForItem(int saleItemId) {
+        int sum = 0;
+        for (SaleReturn r : saleReturns) {
+            if (r.saleItemId == saleItemId) sum += r.crates;
+        }
+        return sum;
+    }
+
+    public synchronized SaleReturn createSaleReturn(
+            Sale sale, SaleItem item, double weightKg, int crates,
+            String refundMode, boolean restockBatch, String reason) {
+        FruitBatch b = findBatch(item.batchId);
+        boolean isPurchased = b != null && b.isPurchased();
+
+        double returnAmt;
+        if (item.pricedByBox) {
+            int maxBoxes = item.crates - getReturnedCratesForItem(item.id);
+            if (crates <= 0 || crates > maxBoxes) {
+                throw new IllegalStateException("Return boxes exceed returnable quantity (" + maxBoxes + ").");
+            }
+            returnAmt = round2(crates * item.unitPrice);
+        } else {
+            double maxKg = item.weightKg - getReturnedWeightForItem(item.id);
+            if (weightKg <= 0 || weightKg > maxKg + 0.001) {
+                throw new IllegalStateException("Return weight exceeds returnable quantity (" + String.format("%.2f", maxKg) + " Kg).");
+            }
+            returnAmt = round2(weightKg * item.unitPrice);
+        }
+
+        double commRev = isPurchased ? 0.0 : round2(returnAmt * (settings.commissionPercent / 100.0));
+        double vendorDed = isPurchased ? 0.0 : round2(returnAmt - commRev);
+
+        SaleReturn sr = new SaleReturn();
+        sr.id = nextId(saleReturns, x -> x.id);
+        sr.returnNo = "#RET-" + (1000 + sr.id);
+        sr.saleId = sale.id;
+        sr.invoiceNo = sale.invoiceNo;
+        sr.saleItemId = item.id;
+        sr.batchId = item.batchId;
+        sr.batchCode = item.batchCode;
+        sr.vendorId = item.vendorId;
+        sr.vendorName = item.vendorName;
+        sr.customerId = sale.customerId;
+        sr.customerName = sale.customerName;
+        sr.fruitName = item.fruitName;
+        sr.weightKg = weightKg;
+        sr.crates = crates;
+        sr.unitPrice = item.unitPrice;
+        sr.returnAmount = returnAmt;
+        sr.commissionReversed = commRev;
+        sr.vendorDeducted = vendorDed;
+        sr.refundMode = refundMode;
+        sr.restockBatch = restockBatch;
+        sr.reason = reason == null ? "" : reason.trim();
+        sr.createdAt = nowIso();
+        saleReturns.add(0, sr);
+
+        if (restockBatch && b != null) {
+            if (b.isBoxes()) {
+                b.remainingCrates += crates;
+            } else {
+                b.remainingWeightKg = round2(b.remainingWeightKg + weightKg);
+                b.remainingCrates += crates;
+            }
+            b.isClosed = false;
+        }
+
+        if ("reduce_credit".equals(refundMode) && sale.customerId != null) {
+            Customer c = findCustomer(sale.customerId);
+            if (c != null) {
+                c.outstandingBalance = Math.max(0.0, round2(c.outstandingBalance - returnAmt));
+            }
+            sale.settledCreditAmount = Math.min(sale.balanceAmount, round2(sale.settledCreditAmount + returnAmt));
+        }
+
+        save();
+        notifyChanged();
+        return sr;
+    }
+
+    // -------------------- VENDOR SETTLEMENTS --------------------
+
+    public synchronized List<VendorUnsettledSummary> getVendorUnsettledSummaries() {
+        List<VendorUnsettledSummary> list = new ArrayList<>();
+        for (Vendor v : vendors) {
+            VendorUnsettledSummary sum = new VendorUnsettledSummary();
+            sum.vendor = v;
+            double gross = 0, comm = 0, payable = 0;
+            int count = 0;
+            for (Sale s : sales) {
+                for (SaleItem it : s.items) {
+                    FruitBatch b = findBatch(it.batchId);
+                    if (b != null && b.isPurchased()) continue;
+                    if (it.vendorId == v.id && it.settlementId == null) {
+                        gross += it.lineTotal;
+                        comm += it.commissionAmount;
+                        payable += it.vendorAmount;
+                        count++;
+                    }
+                }
+            }
+            for (SaleReturn r : saleReturns) {
+                FruitBatch b = findBatch(r.batchId);
+                if (b != null && b.isPurchased()) continue;
+                if (r.vendorId == v.id && r.settlementId == null) {
+                    gross -= r.returnAmount;
+                    comm -= r.commissionReversed;
+                    payable -= r.vendorDeducted;
+                }
+            }
+            for (FruitBatch b : batches) {
+                if (b.vendorId == v.id && !b.isClosed && !b.isPurchased()) {
+                    if (b.isBoxes()) sum.remainingStockBoxes += b.remainingCrates;
+                    else sum.remainingStockKg += b.remainingWeightKg;
+                }
+            }
+            sum.unsettledGrossSales = Math.max(0, round2(gross));
+            sum.unsettledCommission = Math.max(0, round2(comm));
+            sum.unsettledPayable = Math.max(0, round2(payable));
+            sum.unsettledItemCount = count;
+            list.add(sum);
+        }
+        return list;
+    }
+
+    public synchronized List<SaleItem> getUnsettledSaleItemsForVendor(int vendorId) {
+        List<SaleItem> out = new ArrayList<>();
+        for (Sale s : sales) {
+            for (SaleItem it : s.items) {
+                FruitBatch b = findBatch(it.batchId);
+                if (b != null && b.isPurchased()) continue;
+                if (it.vendorId == vendorId && it.settlementId == null) {
+                    out.add(it);
+                }
+            }
+        }
+        return out;
+    }
+
+    public synchronized List<VendorSettlement> getSettlementsForVendor(int vendorId) {
+        List<VendorSettlement> out = new ArrayList<>();
+        for (VendorSettlement st : settlements) {
+            if (st.vendorId == vendorId) out.add(st);
+        }
+        return out;
+    }
+
+    public synchronized VendorSettlement settleVendor(Vendor vendor, double laborCharge, double transportCharge, String notes) {
+        if (!isFullAccess()) throw new IllegalStateException("Vendor Settlement requires Full Access.");
+        List<SaleItem> toSettle = getUnsettledSaleItemsForVendor(vendor.id);
+        if (toSettle.isEmpty()) throw new IllegalStateException("No unsettled sales for this vendor.");
+
+        List<SaleReturn> retToSettle = new ArrayList<>();
+        for (SaleReturn r : saleReturns) {
+            FruitBatch b = findBatch(r.batchId);
+            if (b != null && b.isPurchased()) continue;
+            if (r.vendorId == vendor.id && r.settlementId == null) retToSettle.add(r);
+        }
+
+        double gross = 0, comm = 0, share = 0;
+        for (SaleItem it : toSettle) {
+            gross += it.lineTotal;
+            comm += it.commissionAmount;
+            share += it.vendorAmount;
+        }
+        for (SaleReturn r : retToSettle) {
+            gross -= r.returnAmount;
+            comm -= r.commissionReversed;
+            share -= r.vendorDeducted;
+        }
+
+        VendorSettlement st = new VendorSettlement();
+        st.id = nextId(settlements, x -> x.id);
+        st.settlementNo = "#VS-" + (1000 + st.id);
+        st.vendorId = vendor.id;
+        st.vendorName = vendor.name;
+        st.grossSales = Math.max(0, round2(gross));
+        st.commissionAmount = Math.max(0, round2(comm));
+        st.laborCharge = Math.max(0, round2(laborCharge));
+        st.transportCharge = Math.max(0, round2(transportCharge));
+        st.netPayable = Math.max(0, round2(share - st.laborCharge - st.transportCharge));
+        st.notes = notes == null ? "" : notes.trim();
+        st.settledAt = nowIso();
+        st.items.addAll(toSettle);
+        st.returns.addAll(retToSettle);
+
+        for (SaleItem it : toSettle) it.settlementId = st.id;
+        for (SaleReturn r : retToSettle) r.settlementId = st.id;
+        settlements.add(0, st);
+        save();
+        notifyChanged();
+        return st;
+    }
+
+    // -------------------- REPORTS --------------------
+
+    public synchronized DailyReportSummary getDailySummary(LocalDate date) {
+        DailyReportSummary d = new DailyReportSummary();
+        d.date = date;
+        double grossSales = 0, grossComm = 0;
+        for (Sale s : getSalesForDate(date)) {
+            d.invoiceCount++;
+            grossSales += s.totalAmount;
+            grossComm += s.commissionTotal;
+            if ("cash".equals(s.paymentMode)) d.cashSales += s.paidAmount;
+            else if ("partial".equals(s.paymentMode)) d.partialCashCollected += s.paidAmount;
+            d.creditGiven += s.balanceAmount;
+        }
+        for (CreditPayment cp : getCreditPaymentsForDate(date)) {
+            d.creditPaymentsCollected += cp.amount;
+        }
+        double commRev = 0;
+        for (SaleReturn r : getSaleReturnsForDate(date)) {
+            d.totalReturns += r.returnAmount;
+            commRev += r.commissionReversed;
+            if ("cash".equals(r.refundMode)) d.cashRefunds += r.returnAmount;
+        }
+        for (LaborPayment lp : getLaborPaymentsForDate(date)) {
+            d.laborPaymentsTotal += lp.amount;
+        }
+        d.totalSales = Math.max(0, round2(grossSales - d.totalReturns));
+        d.totalCommission = Math.max(0, round2(grossComm - commRev));
+        return d;
+    }
+
+    public synchronized List<Sale> getSalesForDate(LocalDate date) {
+        List<Sale> out = new ArrayList<>();
+        for (Sale s : sales) {
+            if (parseIso(s.createdAt).toLocalDate().equals(date)) out.add(s);
+        }
+        return out;
+    }
+
+    public synchronized List<CreditPayment> getCreditPaymentsForDate(LocalDate date) {
+        List<CreditPayment> out = new ArrayList<>();
+        for (CreditPayment cp : creditPayments) {
+            if (parseIso(cp.paidAt).toLocalDate().equals(date)) out.add(cp);
+        }
+        return out;
+    }
+
+    public synchronized List<SaleReturn> getSaleReturnsForDate(LocalDate date) {
+        List<SaleReturn> out = new ArrayList<>();
+        for (SaleReturn r : saleReturns) {
+            if (parseIso(r.createdAt).toLocalDate().equals(date)) out.add(r);
+        }
+        return out;
+    }
+
+    public synchronized List<LaborPayment> getLaborPaymentsForDate(LocalDate date) {
+        List<LaborPayment> out = new ArrayList<>();
+        for (LaborPayment lp : laborPayments) {
+            if (parseIso(lp.paidAt).toLocalDate().equals(date)) out.add(lp);
+        }
+        return out;
+    }
+
+    public synchronized List<Map<String, Object>> getCommissionBreakdownForDate(LocalDate date) {
+        Map<String, Map<String, Object>> grouped = new LinkedHashMap<>();
+        for (Sale s : getSalesForDate(date)) {
+            for (SaleItem it : s.items) {
+                FruitBatch b = findBatch(it.batchId);
+                if (b != null && b.isPurchased()) continue;
+                String key = it.batchId + "|" + it.batchCode;
+                Map<String, Object> row = grouped.computeIfAbsent(key, k -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("batch_code", it.batchCode);
+                    m.put("fruit_name", it.fruitName);
+                    m.put("vendor_name", it.vendorName);
+                    m.put("total_kg", 0.0);
+                    m.put("gross_sales", 0.0);
+                    m.put("commission_amount", 0.0);
+                    m.put("vendor_amount", 0.0);
+                    return m;
+                });
+                row.put("total_kg", ((Double) row.get("total_kg")) + it.weightKg);
+                row.put("gross_sales", ((Double) row.get("gross_sales")) + it.lineTotal);
+                row.put("commission_amount", ((Double) row.get("commission_amount")) + it.commissionAmount);
+                row.put("vendor_amount", ((Double) row.get("vendor_amount")) + it.vendorAmount);
+            }
+        }
+        return new ArrayList<>(grouped.values());
+    }
+
+    // -------------------- HELPERS --------------------
+
+    public Vendor findVendor(int id) {
+        for (Vendor v : vendors) if (v.id == id) return v;
+        return null;
+    }
+
+    public FruitBatch findBatch(int id) {
+        for (FruitBatch b : batches) if (b.id == id) return b;
+        return null;
+    }
+
+    public Customer findCustomer(int id) {
+        for (Customer c : customers) if (c.id == id) return c;
+        return null;
+    }
+
+    public static double round2(double v) {
+        return Math.round(v * 100.0) / 100.0;
+    }
+
+    private interface IdGetter<T> { int get(T item); }
+    private interface MapConv<T> { Map<String, Object> toMap(T item); }
+
+    private static <T> int nextId(List<T> list, IdGetter<T> g) {
+        int max = 0;
+        for (T item : list) {
+            int v = g.get(item);
+            if (v > max) max = v;
+        }
+        return max + 1;
+    }
+
+    private static <T> List<Map<String, Object>> mapList(List<T> list, MapConv<T> conv) {
+        List<Map<String, Object>> out = new ArrayList<>(list.size());
+        for (T item : list) out.add(conv.toMap(item));
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> readObjList(Object raw) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (raw instanceof Collection<?>) {
+            for (Object o : (Collection<?>) raw) {
+                if (o instanceof Map<?, ?>) out.add((Map<String, Object>) o);
+            }
+        }
+        return out;
+    }
+
+    private Map<String, Object> encodeImageFile(String pathStr) {
+        if (pathStr == null || pathStr.trim().isEmpty()) return null;
+        try {
+            Path p = Paths.get(pathStr);
+            if (!Files.exists(p)) return null;
+            byte[] bytes = Files.readAllBytes(p);
+            String name = p.getFileName().toString();
+            int dot = name.lastIndexOf('.');
+            String ext = dot >= 0 ? name.substring(dot) : ".png";
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ext", ext);
+            m.put("base64", Base64.getEncoder().encodeToString(bytes));
+            return m;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private String restoreImageEntry(Object raw, String targetBase) {
+        if (!(raw instanceof Map<?, ?>)) return null;
+        Map<String, Object> m = (Map<String, Object>) raw;
+        String b64 = MiniJson.str(m, "base64", "");
+        if (b64.isEmpty()) return null;
+        String ext = MiniJson.str(m, "ext", ".png");
+        if (!ext.startsWith(".") || ext.length() > 6) ext = ".png";
+        try {
+            Path dir = dataDir.resolve("branding");
+            Files.createDirectories(dir);
+            Path dest = dir.resolve(targetBase + ext);
+            Files.write(dest, Base64.getDecoder().decode(b64));
+            return dest.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+}

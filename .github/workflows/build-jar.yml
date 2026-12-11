@@ -1,0 +1,44 @@
+name: Build Windows Desktop JAR
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build-jar:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Compile Java 17 bytecode
+        run: |
+          mkdir -p build/classes dist
+          javac --release 17 -encoding UTF-8 -d build/classes src/com/fruitpos/desktop/*.java
+
+      - name: Run automated tests
+        run: |
+          java -Djava.awt.headless=true -cp build/classes com.fruitpos.desktop.PosDesktopTest
+
+      - name: Package executable JAR and Windows launcher
+        run: |
+          jar cfe dist/FruitWholesalePOS-v1.1.2.jar com.fruitpos.desktop.MainFrame -C build/classes .
+          printf '@echo off\r\nstart "" javaw -jar "%%~dp0FruitWholesalePOS-v1.1.2.jar"\r\n' > dist/Run-POS.bat
+
+      - name: Upload Windows JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fruit-wholesale-pos-windows-jar
+          path: |
+            dist/FruitWholesalePOS-v1.1.2.jar
+            dist/Run-POS.bat
+          if-no-files-found: error

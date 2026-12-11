@@ -1,0 +1,12 @@
+# Build outputs (rebuilt via build.bat or GitHub Actions)
+build/
+dist/
+*.class
+*.jar
+
+# IDE & OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

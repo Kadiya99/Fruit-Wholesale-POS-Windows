@@ -1,0 +1,661 @@
+package com.fruitpos.desktop;
+
+import com.fruitpos.desktop.Models.*;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableModel;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.List;
+
+/**
+ * POS Billing Panel:
+ * - Inline Labor Payment (with History button) & Settle Credit buttons (Full Access, no bubble)
+ * - KG & Boxes batch entry (0% commission for Purchased Stock)
+ * - Additional Charges (Full Access) & Discount (all tiers)
+ * - Cash / Credit / Partial payment with Credit Limit warning & direct printing
+ */
+public final class PosBillingPanel extends JPanel {
+    private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private final DataStore store;
+    private final List<SaleItem> cart = new ArrayList<>();
+
+    private JComboBox<BatchOption> batchCombo;
+    private JComboBox<String> priceBasisCombo;
+    private JTextField boxesField, weightField, priceField;
+    private JLabel liveLineLabel, cartSubtotalLabel, grandTotalLabel, balanceLabel, creditWarningLabel;
+    private DefaultTableModel cartModel;
+    private JTable cartTable;
+    private JTextField laborField, transportField, discountField, paidField, notesField;
+    private JComboBox<String> paymentModeCombo;
+    private JComboBox<CustomerOption> customerCombo;
+
+    private static final class BatchOption {
+        final FruitBatch batch;
+        final String label;
+        BatchOption(FruitBatch b, String l) { this.batch = b; this.label = l; }
+        @Override public String toString() { return label; }
+    }
+
+    private static final class CustomerOption {
+        final Customer customer;
+        final String label;
+        CustomerOption(Customer c, String l) { this.customer = c; this.label = l; }
+        @Override public String toString() { return label; }
+    }
+
+    public PosBillingPanel(DataStore store) {
+        this.store = store;
+        setLayout(new BorderLayout(10, 10));
+        setBorder(new EmptyBorder(12, 12, 12, 12));
+        rebuild();
+    }
+
+    public void rebuild() {
+        removeAll();
+        boolean dark = store.settings.darkMode;
+        Strings s = store.strings();
+        setBackground(UiTheme.bg(dark));
+
+        // Top inline quick actions (Labor Payment + Settle Credit) — Full Access Only
+        if (store.isFullAccess()) {
+            JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+            topBar.setOpaque(false);
+            JButton laborBtn = UiTheme.primaryButton(s.laborPayment());
+            laborBtn.addActionListener(e -> openLaborPaymentDialog());
+            JButton settleBtn = UiTheme.secondaryButton(s.settleCredit());
+            settleBtn.addActionListener(e -> openSettleCreditDialog());
+            topBar.add(laborBtn);
+            topBar.add(settleBtn);
+            add(topBar, BorderLayout.NORTH);
+        }
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+        split.setResizeWeight(0.55);
+        split.setOpaque(false);
+
+        // LEFT: Batch Entry + Cart
+        JPanel left = new JPanel(new BorderLayout(10, 10));
+        left.setOpaque(false);
+
+        JPanel entryCard = UiTheme.cardPanel(dark);
+        entryCard.setLayout(new GridBagLayout());
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.insets = new Insets(4, 4, 4, 4);
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.weightx = 1.0;
+
+        batchCombo = new JComboBox<>();
+        batchCombo.setFont(UiTheme.uiFont(Font.PLAIN, 13));
+        refreshBatchCombo();
+
+        priceBasisCombo = new JComboBox<>(new String[]{"Per Box", "Per KG"});
+        boxesField = new JTextField();
+        weightField = new JTextField();
+        priceField = new JTextField();
+        liveLineLabel = new JLabel(s.t("එකතුව", "Line Total") + ": Rs. 0.00");
+        liveLineLabel.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        liveLineLabel.setForeground(UiTheme.PRIMARY);
+
+        DocumentListener liveCalc = simpleDocListener(this::updateLiveTotals);
+        boxesField.getDocument().addDocumentListener(liveCalc);
+        weightField.getDocument().addDocumentListener(liveCalc);
+        priceField.getDocument().addDocumentListener(liveCalc);
+        priceBasisCombo.addActionListener(e -> updateLiveTotals());
+        batchCombo.addActionListener(e -> {
+            BatchOption bo = (BatchOption) batchCombo.getSelectedItem();
+            boolean isBoxes = bo != null && bo.batch.isBoxes();
+            boxesField.setEnabled(isBoxes);
+            priceBasisCombo.setEnabled(isBoxes);
+            updateLiveTotals();
+        });
+
+        int r = 0;
+        gc.gridx = 0; gc.gridy = r; gc.gridwidth = 4;
+        JLabel selLbl = new JLabel(s.t("තොගය තෝරන්න", "Select Stock Batch"));
+        selLbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        selLbl.setForeground(UiTheme.text(dark));
+        entryCard.add(selLbl, gc);
+
+        r++; gc.gridy = r;
+        entryCard.add(batchCombo, gc);
+
+        r++; gc.gridwidth = 1;
+        gc.gridx = 0; gc.gridy = r; entryCard.add(lbl("Price By", dark), gc);
+        gc.gridx = 1; entryCard.add(lbl("Boxes", dark), gc);
+        gc.gridx = 2; entryCard.add(lbl("Weight (Kg)", dark), gc);
+        gc.gridx = 3; entryCard.add(lbl("Unit Price (Rs.)", dark), gc);
+
+        r++;
+        gc.gridx = 0; gc.gridy = r; entryCard.add(priceBasisCombo, gc);
+        gc.gridx = 1; entryCard.add(boxesField, gc);
+        gc.gridx = 2; entryCard.add(weightField, gc);
+        gc.gridx = 3; entryCard.add(priceField, gc);
+
+        r++;
+        gc.gridx = 0; gc.gridy = r; gc.gridwidth = 2;
+        entryCard.add(liveLineLabel, gc);
+        gc.gridx = 2; gc.gridwidth = 2;
+        JButton addCartBtn = UiTheme.primaryButton("+ " + s.t("බිලට එක් කරන්න", "Add to Bill"));
+        addCartBtn.addActionListener(e -> addItemToCart());
+        entryCard.add(addCartBtn, gc);
+
+        left.add(entryCard, BorderLayout.NORTH);
+
+        // Cart Table
+        JPanel cartCard = UiTheme.cardPanel(dark);
+        cartCard.setLayout(new BorderLayout(6, 6));
+        JPanel cartHeader = new JPanel(new BorderLayout());
+        cartHeader.setOpaque(false);
+        JLabel cartTitle = new JLabel(s.t("බිල් අයිතම", "Bill Items"));
+        cartTitle.setFont(UiTheme.uiFont(Font.BOLD, 15));
+        cartTitle.setForeground(UiTheme.text(dark));
+        cartSubtotalLabel = new JLabel("Rs. 0.00");
+        cartSubtotalLabel.setFont(UiTheme.uiFont(Font.BOLD, 16));
+        cartSubtotalLabel.setForeground(UiTheme.PRIMARY);
+        cartHeader.add(cartTitle, BorderLayout.WEST);
+        cartHeader.add(cartSubtotalLabel, BorderLayout.EAST);
+        cartCard.add(cartHeader, BorderLayout.NORTH);
+
+        cartModel = new DefaultTableModel(new String[]{"Fruit", "Batch", "Qty", "Rate", "Total (Rs.)"}, 0) {
+            @Override public boolean isCellEditable(int row, int col) { return false; }
+        };
+        cartTable = new JTable(cartModel);
+        cartTable.setRowHeight(26);
+        cartTable.setFont(UiTheme.uiFont(Font.PLAIN, 13));
+        cartCard.add(new JScrollPane(cartTable), BorderLayout.CENTER);
+
+        JButton removeBtn = UiTheme.secondaryButton(s.t("තෝරාගත් අයිතමය ඉවත් කරන්න", "Remove Selected Item"));
+        removeBtn.addActionListener(e -> {
+            int row = cartTable.getSelectedRow();
+            if (row >= 0 && row < cart.size()) {
+                cart.remove(row);
+                refreshCartTable();
+            }
+        });
+        JPanel cartFoot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        cartFoot.setOpaque(false);
+        cartFoot.add(removeBtn);
+        cartCard.add(cartFoot, BorderLayout.SOUTH);
+
+        left.add(cartCard, BorderLayout.CENTER);
+
+        // RIGHT: Charges, Discount, Customer, Payment & Submit
+        JPanel rightCard = UiTheme.cardPanel(dark);
+        rightCard.setLayout(new GridBagLayout());
+        GridBagConstraints rc = new GridBagConstraints();
+        rc.insets = new Insets(5, 5, 5, 5);
+        rc.fill = GridBagConstraints.HORIZONTAL;
+        rc.weightx = 1.0;
+
+        laborField = new JTextField();
+        transportField = new JTextField();
+        discountField = new JTextField();
+        paidField = new JTextField();
+        notesField = new JTextField();
+        paymentModeCombo = new JComboBox<>(new String[]{"Cash", "Credit", "Partial"});
+        customerCombo = new JComboBox<>();
+        refreshCustomerCombo();
+
+        DocumentListener payCalc = simpleDocListener(this::updateGrandTotals);
+        laborField.getDocument().addDocumentListener(payCalc);
+        transportField.getDocument().addDocumentListener(payCalc);
+        discountField.getDocument().addDocumentListener(payCalc);
+        paidField.getDocument().addDocumentListener(payCalc);
+        paymentModeCombo.addActionListener(e -> {
+            paidField.setEnabled("Partial".equals(paymentModeCombo.getSelectedItem()));
+            updateGrandTotals();
+        });
+        customerCombo.addActionListener(e -> updateGrandTotals());
+        paidField.setEnabled(false);
+
+        int rr = 0;
+        if (store.isFullAccess()) {
+            rc.gridx = 0; rc.gridy = rr; rc.gridwidth = 2;
+            JLabel addLbl = new JLabel(s.t("අමතර ගාස්තු (විකල්ප)", "Additional Charges (Optional)"));
+            addLbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
+            addLbl.setForeground(UiTheme.text(dark));
+            rightCard.add(addLbl, rc);
+
+            rr++; rc.gridwidth = 1;
+            rc.gridx = 0; rc.gridy = rr; rightCard.add(lbl(s.laborFee() + " (Rs.)", dark), rc);
+            rc.gridx = 1; rightCard.add(lbl(s.transportFee() + " (Rs.)", dark), rc);
+
+            rr++;
+            rc.gridx = 0; rc.gridy = rr; rightCard.add(laborField, rc);
+            rc.gridx = 1; rightCard.add(transportField, rc);
+            rr++;
+        }
+
+        rc.gridx = 0; rc.gridy = rr; rc.gridwidth = 2;
+        rightCard.add(lbl(s.discount() + " (Rs.)", dark), rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(discountField, rc);
+
+        rr++; rc.gridy = rr;
+        grandTotalLabel = new JLabel(s.t("මුළු එකතුව", "Grand Total") + ": Rs. 0.00");
+        grandTotalLabel.setFont(UiTheme.uiFont(Font.BOLD, 18));
+        grandTotalLabel.setForeground(UiTheme.PRIMARY);
+        rightCard.add(grandTotalLabel, rc);
+
+        rr++; rc.gridy = rr;
+        rightCard.add(lbl(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"), dark), rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(paymentModeCombo, rc);
+
+        rr++; rc.gridy = rr;
+        rightCard.add(lbl(s.t("ගැනුම්කරු", "Customer"), dark), rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(customerCombo, rc);
+
+        rr++; rc.gridy = rr;
+        rightCard.add(lbl(s.t("ගෙවූ මුදල (Partial)", "Paid Amount (Partial)"), dark), rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(paidField, rc);
+
+        rr++; rc.gridy = rr;
+        balanceLabel = new JLabel("Balance Due: Rs. 0.00");
+        balanceLabel.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        balanceLabel.setForeground(UiTheme.ACCENT_AMBER);
+        rightCard.add(balanceLabel, rc);
+
+        rr++; rc.gridy = rr;
+        creditWarningLabel = new JLabel("");
+        creditWarningLabel.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        creditWarningLabel.setForeground(UiTheme.ACCENT_RED);
+        rightCard.add(creditWarningLabel, rc);
+
+        rr++; rc.gridy = rr;
+        rightCard.add(lbl(s.t("සටහන්", "Notes"), dark), rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(notesField, rc);
+
+        rr++; rc.gridy = rr; rc.gridwidth = 1;
+        JButton savePreviewBtn = UiTheme.secondaryButton(s.t("සුරැක බලන්න", "Save & Preview"));
+        savePreviewBtn.addActionListener(e -> submitSale(false));
+        JButton savePrintBtn = UiTheme.primaryButton(s.t("සුරැක මුද්‍රණය", "Save & Print"));
+        savePrintBtn.addActionListener(e -> submitSale(true));
+        rc.gridx = 0; rightCard.add(savePreviewBtn, rc);
+        rc.gridx = 1; rightCard.add(savePrintBtn, rc);
+
+        rr++; rc.gridx = 0; rc.gridy = rr; rc.gridwidth = 2; rc.weighty = 1.0;
+        rightCard.add(Box.createGlue(), rc);
+
+        split.setLeftComponent(left);
+        split.setRightComponent(new JScrollPane(rightCard));
+        add(split, BorderLayout.CENTER);
+
+        // Initialize controls state
+        if (batchCombo.getItemCount() > 0) batchCombo.setSelectedIndex(0);
+        refreshCartTable();
+        revalidate();
+        repaint();
+    }
+
+    private void refreshBatchCombo() {
+        batchCombo.removeAllItems();
+        Strings s = store.strings();
+        for (FruitBatch b : store.getAvailableBatches()) {
+            String fruit = Models.resolveFruitForLang(b.fruitName, store.settings.language);
+            String rem = b.isBoxes() ? (b.remainingCrates + " Boxes") : String.format("%.1f Kg", b.remainingWeightKg);
+            String tag = b.isPurchased() ? "[" + s.purchasedStock() + "] " : "";
+            batchCombo.addItem(new BatchOption(b, tag + fruit + " • " + b.batchCode + " (" + b.sourceDisplayName() + ") — " + rem));
+        }
+    }
+
+    private void refreshCustomerCombo() {
+        customerCombo.removeAllItems();
+        customerCombo.addItem(new CustomerOption(null, store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer")));
+        for (Customer c : store.customers) {
+            customerCombo.addItem(new CustomerOption(c, c.displayLabel() + " — Bal: Rs. " + UiTheme.money(c.outstandingBalance)));
+        }
+    }
+
+    private void updateLiveTotals() {
+        BatchOption bo = (BatchOption) batchCombo.getSelectedItem();
+        if (bo == null) {
+            liveLineLabel.setText("Line Total: Rs. 0.00");
+            return;
+        }
+        double price = parseDouble(priceField.getText());
+        double line;
+        if (bo.batch.isBoxes()) {
+            boolean byBox = priceBasisCombo.getSelectedIndex() == 0;
+            line = byBox ? (parseInt(boxesField.getText()) * price) : (parseDouble(weightField.getText()) * price);
+        } else {
+            line = parseDouble(weightField.getText()) * price;
+        }
+        liveLineLabel.setText("Line Total: Rs. " + UiTheme.money(line));
+    }
+
+    private void addItemToCart() {
+        BatchOption bo = (BatchOption) batchCombo.getSelectedItem();
+        if (bo == null) {
+            JOptionPane.showMessageDialog(this, "No available stock batches. Add Stock In from Vendors first.");
+            return;
+        }
+        FruitBatch b = bo.batch;
+        double price = parseDouble(priceField.getText());
+        if (price <= 0) {
+            JOptionPane.showMessageDialog(this, "Please enter a valid unit price.");
+            return;
+        }
+        double rate = b.isPurchased() ? 0.0 : (store.settings.commissionPercent / 100.0);
+
+        SaleItem item = new SaleItem();
+        item.batchId = b.id;
+        item.batchCode = b.batchCode;
+        item.vendorId = b.vendorId;
+        item.vendorName = b.sourceDisplayName();
+        item.fruitName = b.fruitName;
+        item.unitPrice = price;
+
+        if (b.isBoxes()) {
+            int boxes = parseInt(boxesField.getText());
+            if (boxes <= 0) {
+                JOptionPane.showMessageDialog(this, "Please enter a valid box count.");
+                return;
+            }
+            int inCart = 0;
+            for (SaleItem si : cart) if (si.batchId == b.id) inCart += si.crates;
+            if (boxes > b.remainingCrates - inCart) {
+                JOptionPane.showMessageDialog(this, "Insufficient stock (" + (b.remainingCrates - inCart) + " Boxes available).");
+                return;
+            }
+            boolean byBox = priceBasisCombo.getSelectedIndex() == 0;
+            double wt = parseDouble(weightField.getText());
+            if (!byBox && wt <= 0) {
+                JOptionPane.showMessageDialog(this, "Please enter Weight (Kg) when pricing per KG.");
+                return;
+            }
+            item.crates = boxes;
+            item.weightKg = wt;
+            item.pricedByBox = byBox;
+            item.lineTotal = DataStore.round2(byBox ? boxes * price : wt * price);
+        } else {
+            double wt = parseDouble(weightField.getText());
+            if (wt <= 0) {
+                JOptionPane.showMessageDialog(this, "Please enter a valid weight (Kg).");
+                return;
+            }
+            double inCart = 0;
+            for (SaleItem si : cart) if (si.batchId == b.id) inCart += si.weightKg;
+            if (wt > b.remainingWeightKg - inCart + 0.001) {
+                JOptionPane.showMessageDialog(this, "Insufficient stock (" + String.format("%.2f", b.remainingWeightKg - inCart) + " Kg available).");
+                return;
+            }
+            item.weightKg = wt;
+            item.crates = 0;
+            item.pricedByBox = false;
+            item.lineTotal = DataStore.round2(wt * price);
+        }
+
+        item.commissionAmount = b.isPurchased() ? 0.0 : DataStore.round2(item.lineTotal * rate);
+        item.vendorAmount = b.isPurchased() ? 0.0 : DataStore.round2(item.lineTotal - item.commissionAmount);
+        cart.add(item);
+        boxesField.setText("");
+        weightField.setText("");
+        priceField.setText("");
+        refreshCartTable();
+    }
+
+    private void refreshCartTable() {
+        cartModel.setRowCount(0);
+        double sub = 0;
+        for (SaleItem it : cart) {
+            sub += it.lineTotal;
+            String fruit = Models.resolveFruitForLang(it.fruitName, store.settings.language);
+            String qty = it.pricedByBox ? (it.crates + " Bx") : String.format("%.2f Kg", it.weightKg);
+            cartModel.addRow(new Object[]{fruit, it.batchCode, qty, UiTheme.money(it.unitPrice), UiTheme.money(it.lineTotal)});
+        }
+        cartSubtotalLabel.setText("Rs. " + UiTheme.money(sub));
+        updateGrandTotals();
+    }
+
+    private double computeGrandTotal() {
+        double sub = 0;
+        for (SaleItem it : cart) sub += it.lineTotal;
+        double labor = store.isFullAccess() ? Math.max(0, parseDouble(laborField.getText())) : 0.0;
+        double transport = store.isFullAccess() ? Math.max(0, parseDouble(transportField.getText())) : 0.0;
+        double gross = sub + labor + transport;
+        double disc = Math.max(0, Math.min(gross, parseDouble(discountField.getText())));
+        return DataStore.round2(Math.max(0, gross - disc));
+    }
+
+    private void updateGrandTotals() {
+        double total = computeGrandTotal();
+        grandTotalLabel.setText(store.strings().t("මුළු එකතුව", "Grand Total") + ": Rs. " + UiTheme.money(total));
+        String mode = String.valueOf(paymentModeCombo.getSelectedItem());
+        double bal = 0;
+        if ("Credit".equals(mode)) bal = total;
+        else if ("Partial".equals(mode)) bal = Math.max(0, total - parseDouble(paidField.getText()));
+        balanceLabel.setText("Balance Due: Rs. " + UiTheme.money(bal));
+
+        CustomerOption co = (CustomerOption) customerCombo.getSelectedItem();
+        if (co != null && co.customer != null && co.customer.creditLimit > 0
+                && (co.customer.outstandingBalance + bal) > co.customer.creditLimit) {
+            creditWarningLabel.setText("Warning: Credit limit (Rs. " + UiTheme.money(co.customer.creditLimit) + ") exceeded!");
+        } else {
+            creditWarningLabel.setText("");
+        }
+    }
+
+    private void submitSale(boolean printDirectly) {
+        if (cart.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Add at least one item to the bill.");
+            return;
+        }
+        String modeUi = String.valueOf(paymentModeCombo.getSelectedItem());
+        String modeDb = "Credit".equals(modeUi) ? "credit" : ("Partial".equals(modeUi) ? "partial" : "cash");
+        CustomerOption co = (CustomerOption) customerCombo.getSelectedItem();
+        Customer cust = co != null ? co.customer : null;
+        if (!"cash".equals(modeDb) && cust == null) {
+            JOptionPane.showMessageDialog(this, "Please select a customer for Credit or Partial payment.");
+            return;
+        }
+        double total = computeGrandTotal();
+        double paid = total;
+        if ("credit".equals(modeDb)) paid = 0;
+        else if ("partial".equals(modeDb)) {
+            paid = parseDouble(paidField.getText());
+            if (paid < 0 || paid >= total) {
+                JOptionPane.showMessageDialog(this, "Enter a valid paid amount less than the grand total.");
+                return;
+            }
+        }
+        try {
+            Sale saved = store.completeSale(
+                    cust,
+                    store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer"),
+                    modeDb,
+                    new ArrayList<>(cart),
+                    paid,
+                    store.isFullAccess() ? parseDouble(laborField.getText()) : 0.0,
+                    store.isFullAccess() ? parseDouble(transportField.getText()) : 0.0,
+                    parseDouble(discountField.getText()),
+                    notesField.getText()
+            );
+            BufferedImage receipt = ReceiptPrinter.renderSaleReceipt(saved, store.settings, store.strings());
+            if (printDirectly) {
+                try {
+                    ReceiptPrinter.printUsingSettings(receipt, store.settings);
+                    JOptionPane.showMessageDialog(this, "Saved & printed (" + saved.invoiceNo + ")");
+                } catch (Exception pex) {
+                    JOptionPane.showMessageDialog(this, "Bill saved (" + saved.invoiceNo + "), printer error: " + pex.getMessage());
+                    ReceiptPrinter.showPreviewDialog(this, store, receipt, saved.invoiceNo);
+                }
+            } else {
+                ReceiptPrinter.showPreviewDialog(this, store, receipt, saved.invoiceNo);
+            }
+            cart.clear();
+            laborField.setText("");
+            transportField.setText("");
+            discountField.setText("");
+            paidField.setText("");
+            notesField.setText("");
+            paymentModeCombo.setSelectedIndex(0);
+            refreshBatchCombo();
+            refreshCustomerCombo();
+            refreshCartTable();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void openLaborPaymentDialog() {
+        Strings s = store.strings();
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborPayment(), Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(420, 290);
+        dlg.setLocationRelativeTo(this);
+        dlg.setLayout(new BorderLayout(8, 8));
+
+        JPanel top = new JPanel(new BorderLayout());
+        top.setBorder(new EmptyBorder(10, 14, 0, 14));
+        JLabel hdr = new JLabel(s.laborPayment());
+        hdr.setFont(UiTheme.uiFont(Font.BOLD, 16));
+        JButton histBtn = UiTheme.secondaryButton(s.history() + " (" + store.laborPayments.size() + ")");
+        histBtn.addActionListener(e -> {
+            dlg.dispose();
+            openLaborHistoryDialog();
+        });
+        top.add(hdr, BorderLayout.WEST);
+        top.add(histBtn, BorderLayout.EAST);
+        dlg.add(top, BorderLayout.NORTH);
+
+        JPanel form = new JPanel(new GridLayout(6, 1, 4, 4));
+        form.setBorder(new EmptyBorder(10, 14, 10, 14));
+        JTextField workerF = new JTextField();
+        JTextField amtF = new JTextField();
+        JTextField notesF = new JTextField();
+        form.add(new JLabel("Worker Name / Description"));
+        form.add(workerF);
+        form.add(new JLabel("Amount (Rs.)"));
+        form.add(amtF);
+        form.add(new JLabel("Notes"));
+        form.add(notesF);
+        dlg.add(form, BorderLayout.CENTER);
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton cancel = UiTheme.secondaryButton(s.cancel());
+        cancel.addActionListener(e -> dlg.dispose());
+        JButton save = UiTheme.primaryButton(s.save());
+        save.addActionListener(e -> {
+            double amt = parseDouble(amtF.getText());
+            if (workerF.getText().trim().isEmpty() || amt <= 0) return;
+            LaborPayment lp = store.recordLaborPayment(workerF.getText().trim(), amt, notesF.getText().trim());
+            dlg.dispose();
+            ReceiptPrinter.showPreviewDialog(this, store,
+                    ReceiptPrinter.renderLaborReceipt(lp, store.settings, s), lp.voucherNo);
+        });
+        btns.add(cancel);
+        btns.add(save);
+        dlg.add(btns, BorderLayout.SOUTH);
+        dlg.setVisible(true);
+    }
+
+    private void openLaborHistoryDialog() {
+        Strings s = store.strings();
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborHistory(), Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(580, 420);
+        dlg.setLocationRelativeTo(this);
+        dlg.setLayout(new BorderLayout(8, 8));
+
+        DefaultTableModel tm = new DefaultTableModel(new String[]{"Voucher", "Worker", "Date / Time", "Amount (Rs.)", "Notes"}, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        for (LaborPayment lp : store.laborPayments) {
+            tm.addRow(new Object[]{lp.voucherNo, lp.workerName, DT_FMT.format(Models.parseIso(lp.paidAt)), UiTheme.money(lp.amount), lp.notes});
+        }
+        JTable table = new JTable(tm);
+        table.setRowHeight(26);
+        dlg.add(new JScrollPane(table), BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton printBtn = UiTheme.primaryButton(s.print());
+        printBtn.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0 || row >= store.laborPayments.size()) return;
+            LaborPayment lp = store.laborPayments.get(row);
+            ReceiptPrinter.showPreviewDialog(dlg, store,
+                    ReceiptPrinter.renderLaborReceipt(lp, store.settings, s), lp.voucherNo);
+        });
+        JButton close = UiTheme.secondaryButton(s.close());
+        close.addActionListener(e -> dlg.dispose());
+        foot.add(printBtn);
+        foot.add(close);
+        dlg.add(foot, BorderLayout.SOUTH);
+        dlg.setVisible(true);
+    }
+
+    private void openSettleCreditDialog() {
+        Strings s = store.strings();
+        List<Customer> debtors = new ArrayList<>();
+        for (Customer c : store.customers) {
+            if (c.outstandingBalance > 0.01) debtors.add(c);
+        }
+        if (debtors.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "No customers with outstanding credit.");
+            return;
+        }
+        JComboBox<CustomerOption> cb = new JComboBox<>();
+        for (Customer c : debtors) {
+            cb.addItem(new CustomerOption(c, c.displayLabel() + " — Due: Rs. " + UiTheme.money(c.outstandingBalance)));
+        }
+        JTextField amtF = new JTextField(String.format("%.2f", debtors.get(0).outstandingBalance));
+        JTextField notesF = new JTextField();
+        cb.addActionListener(e -> {
+            CustomerOption opt = (CustomerOption) cb.getSelectedItem();
+            if (opt != null && opt.customer != null) {
+                amtF.setText(String.format("%.2f", opt.customer.outstandingBalance));
+            }
+        });
+
+        JPanel form = new JPanel(new GridLayout(6, 1, 4, 4));
+        form.add(new JLabel("Customer"));
+        form.add(cb);
+        form.add(new JLabel("Paid Amount (Rs.)"));
+        form.add(amtF);
+        form.add(new JLabel("Notes"));
+        form.add(notesF);
+
+        int ok = JOptionPane.showConfirmDialog(this, form, s.settleCredit(), JOptionPane.OK_CANCEL_OPTION);
+        if (ok == JOptionPane.OK_OPTION) {
+            CustomerOption opt = (CustomerOption) cb.getSelectedItem();
+            double amt = parseDouble(amtF.getText());
+            if (opt != null && opt.customer != null && amt > 0) {
+                CreditPayment cp = store.recordCreditPayment(opt.customer, amt, notesF.getText().trim());
+                ReceiptPrinter.showPreviewDialog(this, store,
+                        ReceiptPrinter.renderCreditPaymentReceipt(cp, store.settings, s), cp.receiptNo);
+            }
+        }
+    }
+
+    private static JLabel lbl(String text, boolean dark) {
+        JLabel l = new JLabel(text);
+        l.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        l.setForeground(UiTheme.muted(dark));
+        return l;
+    }
+
+    private static double parseDouble(String raw) {
+        try { return Double.parseDouble(raw.trim()); } catch (Exception e) { return 0.0; }
+    }
+
+    private static int parseInt(String raw) {
+        try { return Integer.parseInt(raw.trim()); } catch (Exception e) { return 0; }
+    }
+
+    private static DocumentListener simpleDocListener(Runnable r) {
+        return new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { r.run(); }
+            @Override public void removeUpdate(DocumentEvent e) { r.run(); }
+            @Override public void changedUpdate(DocumentEvent e) { r.run(); }
+        };
+    }
+}

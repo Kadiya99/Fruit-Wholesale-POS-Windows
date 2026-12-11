@@ -1,0 +1,131 @@
+package com.fruitpos.desktop;
+
+import com.fruitpos.desktop.Models.*;
+
+import java.awt.image.BufferedImage;
+import java.nio.file.*;
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * Automated verification suite for Fruit Wholesale POS (Windows .jar — v1.1.2).
+ */
+public final class PosDesktopTest {
+    public static void main(String[] args) throws Exception {
+        testOfflineLicenseMatchesAndroidAndPosLicense();
+        testPurchasedStockDiscountCreditSettledAndReturnedBills();
+        testReceiptAndEscPosEncoding();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (3/3)!");
+    }
+
+    private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
+        String deviceId = "9774d56d682e549c";
+        LocalDate issued = LocalDate.of(2026, 12, 10);
+        String key = LicenseEngine.generateLicenseKey(deviceId, issued);
+
+        assertTrue(key.startsWith("20271210-"), "Expected 20271210 expiry prefix, got " + key);
+        assertTrue(key.matches("^\\d{8}-[A-F0-9]{16}$"), "Invalid key format: " + key);
+
+        LicenseEngine.VerificationResult ok = LicenseEngine.verify(deviceId.toUpperCase(), key.toLowerCase(), issued);
+        assertTrue(ok.isFullAccess() && ok.daysRemaining == 365, "Key should be valid for 365 days");
+
+        LicenseEngine.VerificationResult expired = LicenseEngine.verify(deviceId, key, LocalDate.of(2027, 12, 11));
+        assertTrue(expired.isExpired() && !expired.isFullAccess(), "Key must expire after 365 days");
+
+        LicenseEngine.VerificationResult wrongDev = LicenseEngine.verify("DEADBEEF12345678", key, issued);
+        assertTrue(wrongDev.isInvalid(), "Key must reject wrong device ID");
+
+        LicenseEngine.VerificationResult empty = LicenseEngine.verify(deviceId, "", issued);
+        assertTrue(empty.isFreeTier(), "Empty key must be Free Tier");
+    }
+
+    private static void testPurchasedStockDiscountCreditSettledAndReturnedBills() throws Exception {
+        Path tmp = Files.createTempDirectory("fruit_pos_win_test_");
+        DataStore store = new DataStore(tmp);
+
+        // Activate Full Access using generated key for this temp deviceId
+        String key = LicenseEngine.generateLicenseKey(store.deviceId, LocalDate.now());
+        LicenseEngine.VerificationResult res = store.completePhoneSignIn("0750750651", key);
+        assertTrue(res.isFullAccess(), "Expected Full Access after valid sign-in");
+
+        Vendor v = store.addVendor("Saman", "0771112222", "Dambulla");
+        FruitBatch vendorBatch = store.addBatch(
+                store.generateNextBatchCode(false), v.id, "අඹ / Mango", "kg", "vendor",
+                0, 0, "", 100.0, "");
+        FruitBatch purchasedBatch = store.addBatch(
+                store.generateNextBatchCode(true), v.id, "කෙසෙල් / Banana", "kg", "purchased",
+                150.0, 7500.0, "Direct Market", 50.0, "");
+
+        assertTrue(vendorBatch.batchCode.startsWith("LOT-"), "Vendor stock must use LOT- prefix");
+        assertTrue(purchasedBatch.batchCode.startsWith("PUR-"), "Purchased stock must use PUR- prefix");
+        assertTrue(store.getPurchasedBatches(null).size() == 1, "Purchased history must have 1 batch");
+
+        Customer c = store.addCustomer("Nimal", "0712223333", "Nimal Fruits", 50000.0);
+
+        // Sale 1: Credit sale with Discount Rs. 500 on vendor stock (10% commission)
+        SaleItem i1 = new SaleItem();
+        i1.batchId = vendorBatch.id;
+        i1.batchCode = vendorBatch.batchCode;
+        i1.vendorId = v.id;
+        i1.vendorName = v.name;
+        i1.fruitName = vendorBatch.fruitName;
+        i1.weightKg = 50.0;
+        i1.unitPrice = 200.0;
+        i1.lineTotal = 10000.0;
+        i1.commissionAmount = 1000.0;
+        i1.vendorAmount = 9000.0;
+
+        Sale s1 = store.completeSale(c, "Walk-in", "credit", Collections.singletonList(i1), 0, 0, 0, 500.0, "");
+        assertTrue(Math.abs(s1.totalAmount - 9500.0) < 0.01, "Discount should reduce total to 9500");
+        assertTrue(Math.abs(s1.remainingBalance() - 9500.0) < 0.01, "Initial remaining due should be 9500");
+
+        // Settle full credit -> Recent Bills must automatically mark bill as Settled!
+        store.recordCreditPayment(c, 9500.0, "Full settlement");
+        assertTrue(s1.isCreditSettled(), "Sale 1 should automatically be marked Settled after credit payment");
+        assertTrue(s1.remainingBalance() <= 0.001, "Sale 1 remaining balance should be 0");
+
+        // Sale 2: Purchased stock (0% commission, excluded from vendor settlement)
+        SaleItem i2 = new SaleItem();
+        i2.batchId = purchasedBatch.id;
+        i2.batchCode = purchasedBatch.batchCode;
+        i2.vendorId = v.id;
+        i2.vendorName = purchasedBatch.sourceDisplayName();
+        i2.fruitName = purchasedBatch.fruitName;
+        i2.weightKg = 10.0;
+        i2.unitPrice = 220.0;
+        i2.lineTotal = 2200.0;
+        i2.commissionAmount = 0.0;
+        i2.vendorAmount = 0.0;
+
+        Sale s2 = store.completeSale(null, "Walk-in", "cash", Collections.singletonList(i2), 2200.0, 0, 0, 0, "");
+        assertTrue(store.getRecentBillsExcludingReturned().size() == 2, "2 bills before return");
+
+        // Vendor unsettled summary should ONLY include vendorBatch (9000 payable), NOT purchasedBatch!
+        VendorUnsettledSummary sum = store.getVendorUnsettledSummaries().get(0);
+        assertTrue(Math.abs(sum.unsettledPayable - 9000.0) < 0.01, "Purchased stock must not add to vendor payable");
+
+        // Return item from Sale 2 -> Sale 2 must automatically be removed from Recent Bills!
+        store.createSaleReturn(s2, s2.items.get(0), 5.0, 0, "cash", true, "Damaged");
+        assertTrue(store.getRecentBillsExcludingReturned().size() == 1, "Returned bill must be removed from Recent Bills");
+
+        // JSON backup export & restore round-trip
+        Path bk = tmp.resolve("backup.json");
+        store.exportBackupToFile(bk);
+        DataStore store2 = new DataStore(Files.createTempDirectory("fruit_pos_win_test2_"));
+        store2.importBackupFromFile(bk);
+        assertTrue(store2.vendors.size() == 1 && store2.sales.size() == 2 && store2.saleReturns.size() == 1,
+                "Backup restore must preserve all records");
+    }
+
+    private static void testReceiptAndEscPosEncoding() {
+        ShopSettings cfg = new ShopSettings();
+        BufferedImage img = ReceiptPrinter.renderTestPrint(cfg, new Strings("si"));
+        assertTrue(img.getWidth() == 576 && img.getHeight() > 100, "80mm receipt bitmap expected");
+        byte[] esc = ReceiptPrinter.encodeToEscPos(img, 55);
+        assertTrue(esc.length > 50 && esc[0] == 0x1B && esc[1] == 0x40, "ESC/POS header expected");
+    }
+
+    private static void assertTrue(boolean cond, String msg) {
+        if (!cond) throw new AssertionError(msg);
+    }
+}
