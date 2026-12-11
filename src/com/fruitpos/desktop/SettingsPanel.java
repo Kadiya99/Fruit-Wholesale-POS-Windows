@@ -335,6 +335,10 @@ public final class SettingsPanel extends JPanel {
         fbAutoSyncCb.setOpaque(false);
         fbAutoSyncCb.setFont(UiTheme.uiFont(Font.BOLD, 13));
         fbAutoSyncCb.setForeground(UiTheme.text(dark));
+        fbAutoSyncCb.addActionListener(e -> {
+            store.settings.firebaseAutoSyncEnabled = fbAutoSyncCb.isSelected();
+            store.save();
+        });
 
         JPanel fbCard = UiTheme.accentCardPanel(dark, full ? UiTheme.ACCENT_BLUE : UiTheme.ACCENT_AMBER);
         fbCard.setLayout(new BoxLayout(fbCard, BoxLayout.Y_AXIS));

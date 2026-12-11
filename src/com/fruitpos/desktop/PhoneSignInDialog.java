@@ -236,6 +236,7 @@ public final class PhoneSignInDialog extends JDialog {
             String phone = phoneF.getText().trim();
             String key = keyF.getText().trim();
             if (phone.length() < 7) {
+                errorLbl.setForeground(UiTheme.ACCENT_RED);
                 errorLbl.setText("Please enter a valid phone number.");
                 return;
             }

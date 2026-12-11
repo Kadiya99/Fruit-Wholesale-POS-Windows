@@ -299,10 +299,15 @@ public final class AppUpdateService {
             if (Files.isRegularFile(running) && running.toString().toLowerCase().endsWith(".jar")) {
                 Path targetDir = running.getParent();
                 Path finalJar = targetDir.resolve(downloadedJar.getFileName());
+                Path runBat = targetDir.resolve("Run-POS.bat");
                 Path bat = Files.createTempFile("update_fruit_pos_", ".bat");
                 String script = "@echo off\r\n"
                         + "timeout /t 2 /nobreak >nul\r\n"
                         + "copy /Y \"" + downloadedJar.toAbsolutePath() + "\" \"" + finalJar.toAbsolutePath() + "\" >nul\r\n"
+                        + "if exist \"" + runBat.toAbsolutePath() + "\" (\r\n"
+                        + "  > \"" + runBat.toAbsolutePath() + "\" echo @echo off\r\n"
+                        + "  >> \"" + runBat.toAbsolutePath() + "\" echo start \"\" javaw -jar \"%%~dp0" + finalJar.getFileName() + "\"\r\n"
+                        + ")\r\n"
                         + "start \"\" javaw -Dfile.encoding=UTF-8 -jar \"" + finalJar.toAbsolutePath() + "\"\r\n"
                         + "del \"%~f0\"\r\n";
                 Files.writeString(bat, script, StandardCharsets.UTF_8);

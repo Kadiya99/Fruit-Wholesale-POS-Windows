@@ -160,6 +160,11 @@ public final class PosDesktopTest {
         assertTrue(decoded.get("note") == null, "Null round-trip failed");
         assertTrue(((List<?>) decoded.get("phones")).size() == 2, "List round-trip failed");
         assertTrue(decoded.get("meta") instanceof Map<?, ?>, "Nested map round-trip failed");
+
+        assertTrue(AppUpdateService.compareVersions("1.1.4", "1.1.3") > 0, "1.1.4 must be newer than 1.1.3");
+        assertTrue(AppUpdateService.compareVersions("v1.1.3", "1.1.3") == 0, "v1.1.3 must equal 1.1.3");
+        assertTrue(AppUpdateService.compareVersions("1.2.0", "1.1.9") > 0, "1.2.0 must be newer than 1.1.9");
+        assertTrue(AppUpdateService.compareVersions("1.1.2", "1.1.3") < 0, "1.1.2 must be older than 1.1.3");
     }
 
     private static void assertTrue(boolean cond, String msg) {
