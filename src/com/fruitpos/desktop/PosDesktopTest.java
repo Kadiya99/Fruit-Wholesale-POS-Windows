@@ -85,6 +85,24 @@ public final class PosDesktopTest {
         assertTrue(s1.isCreditSettled(), "Sale 1 should automatically be marked Settled after credit payment");
         assertTrue(s1.remainingBalance() <= 0.001, "Sale 1 remaining balance should be 0");
 
+        // Simulate legacy unpaid bill (from older version) + new credit bill -> settling ongoing balance must clear Recent Bill due!
+        Sale legacyOld = new Sale();
+        legacyOld.id = 999;
+        legacyOld.invoiceNo = "#INV-10999";
+        legacyOld.customerId = c.id;
+        legacyOld.customerName = c.displayLabel();
+        legacyOld.paymentMode = "credit";
+        legacyOld.totalAmount = 5000.0;
+        legacyOld.balanceAmount = 5000.0;
+        legacyOld.settledCreditAmount = 0.0; // legacy bill before settled_credit_amount existed
+        legacyOld.createdAt = "2026-01-01T08:00:00";
+        store.sales.add(legacyOld);
+        // Customer currently owes 0 -> reconcile via another credit payment or reload
+        c.outstandingBalance = 0.0;
+        store.recordCreditPayment(c, 0.0, "Reconcile");
+        assertTrue(legacyOld.isCreditSettled() && legacyOld.remainingBalance() <= 0.001,
+                "Legacy credit bill must be marked Settled when customer ongoing balance is 0");
+
         // Sale 2: Purchased stock (0% commission, excluded from vendor settlement)
         SaleItem i2 = new SaleItem();
         i2.batchId = purchasedBatch.id;
@@ -99,7 +117,7 @@ public final class PosDesktopTest {
         i2.vendorAmount = 0.0;
 
         Sale s2 = store.completeSale(null, "Walk-in", "cash", Collections.singletonList(i2), 2200.0, 0, 0, 0, "");
-        assertTrue(store.getRecentBillsExcludingReturned().size() == 2, "2 bills before return");
+        assertTrue(store.getRecentBillsExcludingReturned().size() == 3, "3 bills before return");
 
         // Vendor unsettled summary should ONLY include vendorBatch (9000 payable), NOT purchasedBatch!
         VendorUnsettledSummary sum = store.getVendorUnsettledSummaries().get(0);
@@ -107,14 +125,30 @@ public final class PosDesktopTest {
 
         // Return item from Sale 2 -> Sale 2 must automatically be removed from Recent Bills!
         store.createSaleReturn(s2, s2.items.get(0), 5.0, 0, "cash", true, "Damaged");
-        assertTrue(store.getRecentBillsExcludingReturned().size() == 1, "Returned bill must be removed from Recent Bills");
+        assertTrue(store.getRecentBillsExcludingReturned().size() == 2, "Returned bill must be removed from Recent Bills");
+
+        // Partially return 20 Kg from Sale 1 (vendor stock) -> unsettled item must drop to 30 Kg / Rs. 6000 gross / Rs. 5400 payable
+        store.createSaleReturn(s1, s1.items.get(0), 20.0, 0, "cash", true, "Partial return");
+        VendorUnsettledSummary sumAfterPartial = store.getVendorUnsettledSummaries().get(0);
+        assertTrue(sumAfterPartial.unsettledItemCount == 1, "Partially returned item remains active");
+        assertTrue(Math.abs(sumAfterPartial.unsettledPayable - 5400.0) < 0.01, "Payable must drop to 5400 after 20kg return");
+        assertTrue(Math.abs(store.getUnsettledSaleItemsForVendor(v.id).get(0).weightKg - 30.0) < 0.01,
+                "Unsettled item weight must reflect net 30 Kg");
+
+        // Fully return remaining 30 Kg from Sale 1 -> item must be COMPLETELY removed from Vendor Settlement!
+        store.createSaleReturn(s1, s1.items.get(0), 30.0, 0, "cash", true, "Full return");
+        VendorUnsettledSummary sumAfterFull = store.getVendorUnsettledSummaries().get(0);
+        assertTrue(sumAfterFull.unsettledItemCount == 0, "Fully returned item must be removed from unsettledItemCount");
+        assertTrue(sumAfterFull.unsettledPayable <= 0.001, "Fully returned item must leave Rs. 0.00 vendor payable");
+        assertTrue(store.getUnsettledSaleItemsForVendor(v.id).isEmpty(),
+                "Fully returned item must be removed from unsettled vendor items list");
 
         // JSON backup export & restore round-trip
         Path bk = tmp.resolve("backup.json");
         store.exportBackupToFile(bk);
         DataStore store2 = new DataStore(Files.createTempDirectory("fruit_pos_win_test2_"));
         store2.importBackupFromFile(bk);
-        assertTrue(store2.vendors.size() == 1 && store2.sales.size() == 2 && store2.saleReturns.size() == 1,
+        assertTrue(store2.vendors.size() == 1 && store2.sales.size() == 3 && store2.saleReturns.size() == 3,
                 "Backup restore must preserve all records");
     }
 

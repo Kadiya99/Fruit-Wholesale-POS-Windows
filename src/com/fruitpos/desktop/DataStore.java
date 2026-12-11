@@ -250,6 +250,13 @@ public final class DataStore {
                 stMap.get(sr.settlementId).returns.add(sr);
             }
         }
+        for (VendorSettlement st : settlements) {
+            NettedVendorLedger netted = netVendorItemsAndReturns(st.items, st.returns);
+            st.items.clear();
+            st.items.addAll(netted.activeItems);
+            st.returns.clear();
+            st.returns.addAll(netted.postSettlementReturns);
+        }
 
         for (Map<String, Object> r : readObjList(decoded.get("credit_payments"))) {
             CreditPayment cp = CreditPayment.fromMap(r);
@@ -279,6 +286,9 @@ public final class DataStore {
             settings.signedInPhone = prevPhone;
             settings.phoneSignInCompleted = prevSignedIn;
             settings.licenseKey = prevLicense;
+        }
+        for (Customer c : customers) {
+            reconcileCustomerBills(c);
         }
         recomputeLicense();
     }
@@ -575,26 +585,37 @@ public final class DataStore {
         customer.outstandingBalance = rem;
         creditPayments.add(0, cp);
 
-        // Allocate across oldest unpaid bills so Recent Bills updates automatically
-        List<Sale> unpaid = new ArrayList<>();
-        for (Sale s : sales) {
-            if (s.customerId != null && s.customerId == customer.id && s.remainingBalance() > 0.001) {
-                unpaid.add(s);
-            }
-        }
-        unpaid.sort(Comparator.comparing(a -> a.createdAt));
-        double left = amount;
-        for (Sale s : unpaid) {
-            if (left <= 0.001) break;
-            double open = s.remainingBalance();
-            double applied = Math.min(left, open);
-            s.settledCreditAmount = round2(s.settledCreditAmount + applied);
-            left -= applied;
-        }
+        // Reconcile customer's credit bills against actual remaining balance
+        reconcileCustomerBills(customer);
 
         save();
         notifyChanged();
         return cp;
+    }
+
+    /**
+     * Ensures a customer's credit bills (`settledCreditAmount`) always match their
+     * actual `outstandingBalance` (newest bills keep up to remaining balance open;
+     * when balance is 0, every bill is marked Settled).
+     */
+    private void reconcileCustomerBills(Customer customer) {
+        if (customer == null) return;
+        List<Sale> creditBills = new ArrayList<>();
+        for (Sale s : sales) {
+            if (s.customerId != null && s.customerId == customer.id && s.balanceAmount > 0.001) {
+                creditBills.add(s);
+            }
+        }
+        creditBills.sort((a, b) -> {
+            int cmp = b.createdAt.compareTo(a.createdAt);
+            return cmp != 0 ? cmp : Integer.compare(b.id, a.id);
+        });
+        double leftOpen = Math.max(0.0, customer.outstandingBalance);
+        for (Sale s : creditBills) {
+            double desiredOpen = Math.min(s.balanceAmount, leftOpen);
+            s.settledCreditAmount = round2(Math.max(0.0, s.balanceAmount - desiredOpen));
+            leftOpen = Math.max(0.0, leftOpen - desiredOpen);
+        }
     }
 
     public synchronized LaborPayment recordLaborPayment(String workerName, double amount, String notes) {
@@ -762,8 +783,10 @@ public final class DataStore {
             returnAmt = round2(weightKg * item.unitPrice);
         }
 
-        double commRev = isPurchased ? 0.0 : round2(returnAmt * (settings.commissionPercent / 100.0));
-        double vendorDed = isPurchased ? 0.0 : round2(returnAmt - commRev);
+        double ratio = item.lineTotal > 0.0001
+                ? Math.max(0.0, Math.min(1.0, returnAmt / item.lineTotal)) : 0.0;
+        double commRev = isPurchased ? 0.0 : round2(item.commissionAmount * ratio);
+        double vendorDed = isPurchased ? 0.0 : round2(item.vendorAmount * ratio);
 
         SaleReturn sr = new SaleReturn();
         sr.id = nextId(saleReturns, x -> x.id);
@@ -804,8 +827,8 @@ public final class DataStore {
             Customer c = findCustomer(sale.customerId);
             if (c != null) {
                 c.outstandingBalance = Math.max(0.0, round2(c.outstandingBalance - returnAmt));
+                reconcileCustomerBills(c);
             }
-            sale.settledCreditAmount = Math.min(sale.balanceAmount, round2(sale.settledCreditAmount + returnAmt));
         }
 
         save();
@@ -815,50 +838,79 @@ public final class DataStore {
 
     // -------------------- VENDOR SETTLEMENTS --------------------
 
-    public synchronized List<VendorUnsettledSummary> getVendorUnsettledSummaries() {
-        List<VendorUnsettledSummary> list = new ArrayList<>();
-        for (Vendor v : vendors) {
-            VendorUnsettledSummary sum = new VendorUnsettledSummary();
-            sum.vendor = v;
-            double gross = 0, comm = 0, payable = 0;
-            int count = 0;
-            for (Sale s : sales) {
-                for (SaleItem it : s.items) {
-                    FruitBatch b = findBatch(it.batchId);
-                    if (b != null && b.isPurchased()) continue;
-                    if (it.vendorId == v.id && it.settlementId == null) {
-                        gross += it.lineTotal;
-                        comm += it.commissionAmount;
-                        payable += it.vendorAmount;
-                        count++;
-                    }
-                }
-            }
-            for (SaleReturn r : saleReturns) {
-                FruitBatch b = findBatch(r.batchId);
-                if (b != null && b.isPurchased()) continue;
-                if (r.vendorId == v.id && r.settlementId == null) {
-                    gross -= r.returnAmount;
-                    comm -= r.commissionReversed;
-                    payable -= r.vendorDeducted;
-                }
-            }
-            for (FruitBatch b : batches) {
-                if (b.vendorId == v.id && !b.isClosed && !b.isPurchased()) {
-                    if (b.isBoxes()) sum.remainingStockBoxes += b.remainingCrates;
-                    else sum.remainingStockKg += b.remainingWeightKg;
-                }
-            }
-            sum.unsettledGrossSales = Math.max(0, round2(gross));
-            sum.unsettledCommission = Math.max(0, round2(comm));
-            sum.unsettledPayable = Math.max(0, round2(payable));
-            sum.unsettledItemCount = count;
-            list.add(sum);
-        }
-        return list;
+    private static final class NettedVendorLedger {
+        final List<SaleItem> activeItems = new ArrayList<>();
+        final List<SaleReturn> postSettlementReturns = new ArrayList<>();
     }
 
-    public synchronized List<SaleItem> getUnsettledSaleItemsForVendor(int vendorId) {
+    /**
+     * Nets unsettled sale items against their returns so fully returned items are
+     * completely removed from Vendor Settlement & Vendor Statement, partially returned
+     * items show only their net remaining qty/amount, and returns against previously
+     * settled items remain in postSettlementReturns.
+     */
+    private NettedVendorLedger netVendorItemsAndReturns(List<SaleItem> rawItems, List<SaleReturn> rawReturns) {
+        NettedVendorLedger out = new NettedVendorLedger();
+        Map<Integer, List<SaleReturn>> retByItemId = new HashMap<>();
+        Set<Integer> itemIds = new HashSet<>();
+        for (SaleItem si : rawItems) itemIds.add(si.id);
+
+        for (SaleReturn sr : rawReturns) {
+            if (itemIds.contains(sr.saleItemId)) {
+                retByItemId.computeIfAbsent(sr.saleItemId, k -> new ArrayList<>()).add(sr);
+            } else {
+                out.postSettlementReturns.add(sr);
+            }
+        }
+
+        for (SaleItem si : rawItems) {
+            List<SaleReturn> itemRets = retByItemId.get(si.id);
+            if (itemRets == null || itemRets.isEmpty()) {
+                out.activeItems.add(si);
+                continue;
+            }
+            double retKg = 0, retAmt = 0, retComm = 0, retVend = 0;
+            int retCrates = 0;
+            for (SaleReturn r : itemRets) {
+                retKg += r.weightKg;
+                retCrates += r.crates;
+                retAmt += r.returnAmount;
+                retComm += r.commissionReversed;
+                retVend += r.vendorDeducted;
+            }
+            double netKg = Math.max(0.0, si.weightKg - retKg);
+            int netCrates = Math.max(0, si.crates - retCrates);
+            double netLine = Math.max(0.0, round2(si.lineTotal - retAmt));
+            double netComm = Math.max(0.0, round2(si.commissionAmount - retComm));
+            double netVend = Math.max(0.0, round2(si.vendorAmount - retVend));
+
+            boolean fullyReturned = si.pricedByBox
+                    ? (netCrates <= 0 || netLine <= 0.01)
+                    : (netKg <= 0.001 || netLine <= 0.01);
+            if (fullyReturned) continue;
+
+            SaleItem net = new SaleItem();
+            net.id = si.id;
+            net.saleId = si.saleId;
+            net.batchId = si.batchId;
+            net.batchCode = si.batchCode;
+            net.vendorId = si.vendorId;
+            net.vendorName = si.vendorName;
+            net.fruitName = si.fruitName;
+            net.weightKg = Math.round(netKg * 1000.0) / 1000.0;
+            net.crates = netCrates;
+            net.pricedByBox = si.pricedByBox;
+            net.unitPrice = si.unitPrice;
+            net.lineTotal = netLine;
+            net.commissionAmount = netComm;
+            net.vendorAmount = netVend;
+            net.settlementId = si.settlementId;
+            out.activeItems.add(net);
+        }
+        return out;
+    }
+
+    private List<SaleItem> getRawUnsettledSaleItemsForVendor(int vendorId) {
         List<SaleItem> out = new ArrayList<>();
         for (Sale s : sales) {
             for (SaleItem it : s.items) {
@@ -872,6 +924,59 @@ public final class DataStore {
         return out;
     }
 
+    private List<SaleReturn> getRawUnsettledReturnsForVendor(int vendorId) {
+        List<SaleReturn> out = new ArrayList<>();
+        for (SaleReturn r : saleReturns) {
+            FruitBatch b = findBatch(r.batchId);
+            if (b != null && b.isPurchased()) continue;
+            if (r.vendorId == vendorId && r.settlementId == null) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    public synchronized List<VendorUnsettledSummary> getVendorUnsettledSummaries() {
+        List<VendorUnsettledSummary> list = new ArrayList<>();
+        for (Vendor v : vendors) {
+            VendorUnsettledSummary sum = new VendorUnsettledSummary();
+            sum.vendor = v;
+            NettedVendorLedger netted = netVendorItemsAndReturns(
+                    getRawUnsettledSaleItemsForVendor(v.id),
+                    getRawUnsettledReturnsForVendor(v.id));
+
+            double gross = 0, comm = 0, payable = 0;
+            for (SaleItem it : netted.activeItems) {
+                gross += it.lineTotal;
+                comm += it.commissionAmount;
+                payable += it.vendorAmount;
+            }
+            for (SaleReturn r : netted.postSettlementReturns) {
+                gross -= r.returnAmount;
+                comm -= r.commissionReversed;
+                payable -= r.vendorDeducted;
+            }
+            for (FruitBatch b : batches) {
+                if (b.vendorId == v.id && !b.isClosed && !b.isPurchased()) {
+                    if (b.isBoxes()) sum.remainingStockBoxes += b.remainingCrates;
+                    else sum.remainingStockKg += b.remainingWeightKg;
+                }
+            }
+            sum.unsettledGrossSales = Math.max(0, round2(gross));
+            sum.unsettledCommission = Math.max(0, round2(comm));
+            sum.unsettledPayable = Math.max(0, round2(payable));
+            sum.unsettledItemCount = netted.activeItems.size();
+            list.add(sum);
+        }
+        return list;
+    }
+
+    public synchronized List<SaleItem> getUnsettledSaleItemsForVendor(int vendorId) {
+        return netVendorItemsAndReturns(
+                getRawUnsettledSaleItemsForVendor(vendorId),
+                getRawUnsettledReturnsForVendor(vendorId)).activeItems;
+    }
+
     public synchronized List<VendorSettlement> getSettlementsForVendor(int vendorId) {
         List<VendorSettlement> out = new ArrayList<>();
         for (VendorSettlement st : settlements) {
@@ -882,23 +987,18 @@ public final class DataStore {
 
     public synchronized VendorSettlement settleVendor(Vendor vendor, double laborCharge, double transportCharge, String notes) {
         if (!isFullAccess()) throw new IllegalStateException("Vendor Settlement requires Full Access.");
-        List<SaleItem> toSettle = getUnsettledSaleItemsForVendor(vendor.id);
-        if (toSettle.isEmpty()) throw new IllegalStateException("No unsettled sales for this vendor.");
-
-        List<SaleReturn> retToSettle = new ArrayList<>();
-        for (SaleReturn r : saleReturns) {
-            FruitBatch b = findBatch(r.batchId);
-            if (b != null && b.isPurchased()) continue;
-            if (r.vendorId == vendor.id && r.settlementId == null) retToSettle.add(r);
-        }
+        List<SaleItem> rawItems = getRawUnsettledSaleItemsForVendor(vendor.id);
+        List<SaleReturn> rawReturns = getRawUnsettledReturnsForVendor(vendor.id);
+        NettedVendorLedger netted = netVendorItemsAndReturns(rawItems, rawReturns);
+        if (netted.activeItems.isEmpty()) throw new IllegalStateException("No unsettled sales for this vendor.");
 
         double gross = 0, comm = 0, share = 0;
-        for (SaleItem it : toSettle) {
+        for (SaleItem it : netted.activeItems) {
             gross += it.lineTotal;
             comm += it.commissionAmount;
             share += it.vendorAmount;
         }
-        for (SaleReturn r : retToSettle) {
+        for (SaleReturn r : netted.postSettlementReturns) {
             gross -= r.returnAmount;
             comm -= r.commissionReversed;
             share -= r.vendorDeducted;
@@ -916,11 +1016,11 @@ public final class DataStore {
         st.netPayable = Math.max(0, round2(share - st.laborCharge - st.transportCharge));
         st.notes = notes == null ? "" : notes.trim();
         st.settledAt = nowIso();
-        st.items.addAll(toSettle);
-        st.returns.addAll(retToSettle);
+        st.items.addAll(netted.activeItems);
+        st.returns.addAll(netted.postSettlementReturns);
 
-        for (SaleItem it : toSettle) it.settlementId = st.id;
-        for (SaleReturn r : retToSettle) r.settlementId = st.id;
+        for (SaleItem it : rawItems) it.settlementId = st.id;
+        for (SaleReturn r : rawReturns) r.settlementId = st.id;
         settlements.add(0, st);
         save();
         notifyChanged();

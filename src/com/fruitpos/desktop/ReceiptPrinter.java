@@ -57,6 +57,15 @@ public final class ReceiptPrinter {
         }
     }
 
+    private static boolean isWalkInCustomer(Integer customerId, String customerName) {
+        if (customerId == null) return true;
+        String norm = customerName == null ? "" : customerName.trim().toLowerCase();
+        return norm.isEmpty()
+                || "walk-in customer".equals(norm)
+                || "walk-in".equals(norm)
+                || "සාමාන්‍ය ගැනුම්කරු".equals(norm);
+    }
+
     public static BufferedImage renderSaleReceipt(Sale sale, ShopSettings settings, Strings s) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
         List<Line> lines = new ArrayList<>();
@@ -65,7 +74,9 @@ public final class ReceiptPrinter {
         lines.add(Line.kv(s.t("බිල් අංකය", "Bill No"), sale.invoiceNo, 18, true));
         lines.add(Line.kv(DATE_FMT.format(Models.parseIso(sale.createdAt)),
                 TIME_FMT.format(Models.parseIso(sale.createdAt)), 16, false));
-        lines.add(Line.text(sale.customerName, 20, true, true));
+        if (!isWalkInCustomer(sale.customerId, sale.customerName)) {
+            lines.add(Line.text(sale.customerName, 20, true, true));
+        }
         lines.add(Line.hr());
 
         for (SaleItem it : sale.items) {
@@ -142,7 +153,9 @@ public final class ReceiptPrinter {
         lines.add(Line.text(s.t("භාණ්ඩ ආපසු රිසිට්පත", "ITEM RETURN RECEIPT"), 20, true, true));
         lines.add(Line.kv("Return No", sr.returnNo, 17, true));
         lines.add(Line.kv("Original Bill", sr.invoiceNo, 16, false));
-        lines.add(Line.text(sr.customerName, 18, true, true));
+        if (!isWalkInCustomer(sr.customerId, sr.customerName)) {
+            lines.add(Line.text(sr.customerName, 18, true, true));
+        }
         lines.add(Line.hr());
         lines.add(Line.text(Models.resolveFruitForLang(sr.fruitName, settings.language) + " (" + sr.batchCode + ")", 17, true, false));
         lines.add(Line.kv("Refund", "Rs. " + UiTheme.money(sr.returnAmount), 20, true));
