@@ -397,11 +397,15 @@ public final class SettingsPanel extends JPanel {
             emailSignBtn.addActionListener(e -> openFirebaseEmailDialog(dark));
 
             JButton googleSignBtn = UiTheme.accentButton("Google Sign-In (Browser)", UiTheme.ACCENT_BLUE);
-            googleSignBtn.addActionListener(e -> openFirebaseGoogleSignIn(dark));
+            googleSignBtn.addActionListener(e -> openFirebaseGoogleSignIn(dark, false));
+
+            JButton oauthCfgBtn = UiTheme.secondaryButton("OAuth Setup", dark);
+            oauthCfgBtn.addActionListener(e -> openFirebaseGoogleSignIn(dark, true));
 
             fbAuthBtns.add(importGsBtn);
             fbAuthBtns.add(emailSignBtn);
             fbAuthBtns.add(googleSignBtn);
+            fbAuthBtns.add(oauthCfgBtn);
 
             if (fb.isSignedIn()) {
                 JButton signOutBtn = UiTheme.dangerButton("Sign Out");
@@ -608,16 +612,16 @@ public final class SettingsPanel extends JPanel {
         dlg.setVisible(true);
     }
 
-    private void openFirebaseGoogleSignIn(boolean dark) {
+    private void openFirebaseGoogleSignIn(boolean dark, boolean forceEditConfig) {
         FirebaseSyncService fb = store.firebase;
         if (!fb.isConfigured()) {
             JOptionPane.showMessageDialog(this, "Please click 'Import google-services.json' first.");
             return;
         }
-        if (!fb.hasGoogleDesktopOAuth()) {
+        if (forceEditConfig || !fb.hasGoogleDesktopOAuth()) {
             JDialog setup = new JDialog(SwingUtilities.getWindowAncestor(this),
-                    "Google Desktop OAuth Setup (One-Time)", Dialog.ModalityType.APPLICATION_MODAL);
-            setup.setSize(520, 320);
+                    "Google OAuth Setup", Dialog.ModalityType.APPLICATION_MODAL);
+            setup.setSize(560, 360);
             setup.setLocationRelativeTo(this);
             JPanel root = new JPanel();
             root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
@@ -625,8 +629,9 @@ public final class SettingsPanel extends JPanel {
             root.setBorder(new EmptyBorder(16, 18, 16, 18));
 
             JLabel info = styledLabel(
-                    "<html>Create a <b>Desktop app</b> OAuth Client ID in Google Cloud Console for project <b>"
-                            + fb.projectId + "</b>, then import its JSON or paste the Client ID & Secret below:</html>",
+                    "<html>Use a <b>Desktop app</b> OAuth Client ID in Google Cloud Console for project <b>"
+                            + fb.projectId + "</b> (recommended), OR if using a <b>Web application</b> client, add "
+                            + "<b>http://127.0.0.1:8765/callback</b> under Authorized redirect URIs:</html>",
                     dark);
             info.setAlignmentX(Component.LEFT_ALIGNMENT);
 

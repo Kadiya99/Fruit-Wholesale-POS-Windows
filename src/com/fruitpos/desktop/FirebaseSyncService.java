@@ -297,7 +297,14 @@ public final class FirebaseSyncService {
         String codeChallenge = sha256Base64Url(codeVerifier);
 
         CompletableFuture<String> codeFuture = new CompletableFuture<>();
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        HttpServer server;
+        try {
+            // Prefer fixed loopback port 8765 so BOTH Desktop OAuth clients (automatic)
+            // and Web OAuth clients (with http://127.0.0.1:8765/callback whitelisted) work cleanly.
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 8765), 0);
+        } catch (IOException portBusy) {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        }
         int port = server.getAddress().getPort();
         String redirectUri = "http://127.0.0.1:" + port + "/callback";
 
