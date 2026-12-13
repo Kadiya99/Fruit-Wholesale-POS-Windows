@@ -176,7 +176,7 @@ public final class DataStore {
             if (fruits.isEmpty()) seedDefaultFruits();
         }
         recomputeLicense();
-        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode);
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode, settings.darkMode);
         configureCrossDevicePoll();
         AppLogger.get().info("System", "Windows POS started (v" + APP_VERSION + ")",
                 "DeviceID: " + deviceId + " | Plan: " + (isFullAccess() ? "Full Access" : "Free Tier"));
@@ -396,7 +396,7 @@ public final class DataStore {
             reconcileCustomerBills(c);
         }
         recomputeLicense();
-        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode);
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode, settings.darkMode);
     }
 
     public synchronized void exportBackupToFile(Path target) throws IOException {
@@ -566,7 +566,7 @@ public final class DataStore {
             updated.crossDeviceSyncEnabled = false;
         }
         this.settings = updated;
-        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode);
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode, settings.darkMode);
         recomputeLicense();
         configureCrossDevicePoll();
         save();

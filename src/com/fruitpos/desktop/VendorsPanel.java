@@ -444,15 +444,14 @@ public final class VendorsPanel extends JPanel {
 
     public void chooseStockTypeAndOpenStockIn(Vendor preselected) {
         Strings s = store.strings();
-        Object[] opts = {s.vendorStock(), s.purchasedStock(), s.cancel()};
-        int choice = JOptionPane.showOptionDialog(
+        boolean dark = store.settings.darkMode;
+        int choice = UiTheme.showThemedOptionDialog(
                 this,
+                s.t("තොග වර්ගය තෝරන්න", "Select Stock Type"),
                 s.t("තොග වර්ගය තෝරන්න:\n• වෙන්ඩර් තොග (10% කොමිස්)\n• මිලදී ගත් තොග (සෘජු මිලදී ගැනීම)",
                         "Select Stock Type:\n• Vendor Stock (consignment commission)\n• Purchased Stock (direct shop purchase with cost tracking)"),
-                s.t("තොග වර්ගය තෝරන්න", "Select Stock Type"),
-                JOptionPane.YES_NO_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE,
-                null, opts, opts[0]
+                dark,
+                s.vendorStock(), s.purchasedStock(), s.cancel()
         );
         if (choice == 0) openStockInDialog(preselected, null, "vendor");
         else if (choice == 1) openStockInDialog(preselected, null, "purchased");
@@ -460,6 +459,7 @@ public final class VendorsPanel extends JPanel {
 
     private void openStockInDialog(Vendor preselected, FruitBatch existing, String initialSource) {
         Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         boolean isEdit = existing != null;
         String source = isEdit ? existing.stockSource : initialSource;
         boolean purchased = "purchased".equals(source);
@@ -481,18 +481,20 @@ public final class VendorsPanel extends JPanel {
         if (selIdx < 0 && !store.vendors.isEmpty()) selIdx = 0;
         if (selIdx >= 0) vendorCb.setSelectedIndex(selIdx);
 
-        JButton addVendorInlineBtn = UiTheme.secondaryButton("+ " + s.t("වෙන්ඩර් එක් කරන්න", "Add Vendor"));
+        JButton addVendorInlineBtn = UiTheme.secondaryButton("+ " + s.t("වෙන්ඩර් එක් කරන්න", "Add Vendor"), dark);
         addVendorInlineBtn.addActionListener(e -> {
             JTextField nameF = new JTextField();
             JTextField phoneF = new JTextField();
             JTextField areaF = new JTextField();
-            JPanel vf = new JPanel(new GridLayout(6, 1, 4, 4));
+            JPanel vf = new JPanel(new GridLayout(6, 1, 4, 6));
             vf.add(new JLabel("Vendor Name")); vf.add(nameF);
             vf.add(new JLabel("Phone")); vf.add(phoneF);
             vf.add(new JLabel("Village / Area")); vf.add(areaF);
-            int vok = JOptionPane.showConfirmDialog(this, vf,
-                    s.t("නව වෙන්ඩර් කෙනෙක්", "Add Vendor"), JOptionPane.OK_CANCEL_OPTION);
-            if (vok == JOptionPane.OK_OPTION && !nameF.getText().trim().isEmpty()) {
+            boolean vok = UiTheme.showThemedFormDialog(
+                    SwingUtilities.getWindowAncestor(addVendorInlineBtn),
+                    s.t("නව වෙන්ඩර් කෙනෙක්", "Add Vendor"),
+                    vf, dark, s.save(), s.cancel());
+            if (vok && !nameF.getText().trim().isEmpty()) {
                 Vendor added = store.addVendor(nameF.getText(), phoneF.getText(), areaF.getText());
                 selectedVendorId = added.id;
                 reloadVendors.run();
@@ -505,6 +507,7 @@ public final class VendorsPanel extends JPanel {
             }
         });
         JPanel vendorRow = new JPanel(new BorderLayout(6, 0));
+        vendorRow.setOpaque(false);
         vendorRow.add(vendorCb, BorderLayout.CENTER);
         vendorRow.add(addVendorInlineBtn, BorderLayout.EAST);
 
@@ -519,16 +522,18 @@ public final class VendorsPanel extends JPanel {
         reloadFruits.run();
         if (isEdit) fruitCb.setSelectedItem(existing.fruitName);
 
-        JButton addFruitInlineBtn = UiTheme.secondaryButton("+ " + s.t("පළතුරක් එක් කරන්න", "Add Fruit Type"));
+        JButton addFruitInlineBtn = UiTheme.secondaryButton("+ " + s.t("පළතුරක් එක් කරන්න", "Add Fruit Type"), dark);
         addFruitInlineBtn.addActionListener(e -> {
             JTextField siF = new JTextField();
             JTextField enF = new JTextField();
-            JPanel ff = new JPanel(new GridLayout(4, 1, 4, 4));
+            JPanel ff = new JPanel(new GridLayout(4, 1, 4, 6));
             ff.add(new JLabel("Fruit Name (Sinhala):")); ff.add(siF);
             ff.add(new JLabel("Fruit Name (English):")); ff.add(enF);
-            int fok = JOptionPane.showConfirmDialog(this, ff,
-                    s.t("නව පළතුරු වර්ගයක් එක් කරන්න", "Add Fruit Type"), JOptionPane.OK_CANCEL_OPTION);
-            if (fok == JOptionPane.OK_OPTION) {
+            boolean fok = UiTheme.showThemedFormDialog(
+                    SwingUtilities.getWindowAncestor(addFruitInlineBtn),
+                    s.t("නව පළතුරු වර්ගයක් එක් කරන්න", "Add Fruit Type"),
+                    ff, dark, s.save(), s.cancel());
+            if (fok) {
                 String si = siF.getText().trim();
                 String en = enF.getText().trim();
                 if (!si.isEmpty() || !en.isEmpty()) {
@@ -547,6 +552,7 @@ public final class VendorsPanel extends JPanel {
             }
         });
         JPanel fruitRow = new JPanel(new BorderLayout(6, 0));
+        fruitRow.setOpaque(false);
         fruitRow.add(fruitCb, BorderLayout.CENTER);
         fruitRow.add(addFruitInlineBtn, BorderLayout.EAST);
 
@@ -560,7 +566,7 @@ public final class VendorsPanel extends JPanel {
                 ? String.format("%.2f", existing.purchaseUnitCost) : "");
         JTextField notesF = new JTextField(isEdit ? existing.notes : "");
 
-        JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
+        JPanel form = new JPanel(new GridLayout(0, 2, 10, 8));
         form.add(new JLabel("Stock Type:"));
         form.add(new JLabel(purchased ? s.purchasedStock() : s.vendorStock()));
         form.add(new JLabel("Vendor:"));
@@ -584,10 +590,10 @@ public final class VendorsPanel extends JPanel {
         form.add(new JLabel("Notes:"));
         form.add(notesF);
 
-        int ok = JOptionPane.showConfirmDialog(this, form,
+        boolean ok = UiTheme.showThemedFormDialog(this,
                 isEdit ? "Edit Stock" : (purchased ? s.purchasedStock() : s.vendorStock()),
-                JOptionPane.OK_CANCEL_OPTION);
-        if (ok == JOptionPane.OK_OPTION) {
+                form, dark, s.save(), s.cancel());
+        if (ok) {
             int vIdx = vendorCb.getSelectedIndex();
             if (vIdx < 0 || vIdx >= store.vendors.size()) {
                 JOptionPane.showMessageDialog(this, "Please add or select a vendor first.");
@@ -634,10 +640,12 @@ public final class VendorsPanel extends JPanel {
     }
 
     private void openVendorDialog(Vendor existing) {
+        Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         JTextField nameF = new JTextField(existing != null ? existing.name : "");
         JTextField phoneF = new JTextField(existing != null ? existing.phone : "");
         JTextField areaF = new JTextField(existing != null ? existing.area : "");
-        JPanel form = new JPanel(new GridLayout(6, 1, 4, 4));
+        JPanel form = new JPanel(new GridLayout(6, 1, 4, 6));
         form.add(new JLabel("Vendor Name"));
         form.add(nameF);
         form.add(new JLabel("Phone"));
@@ -645,9 +653,10 @@ public final class VendorsPanel extends JPanel {
         form.add(new JLabel("Village / Area"));
         form.add(areaF);
 
-        int ok = JOptionPane.showConfirmDialog(this, form,
-                existing == null ? "Add Vendor" : "Edit Vendor", JOptionPane.OK_CANCEL_OPTION);
-        if (ok == JOptionPane.OK_OPTION && !nameF.getText().trim().isEmpty()) {
+        boolean ok = UiTheme.showThemedFormDialog(this,
+                existing == null ? "Add Vendor" : "Edit Vendor",
+                form, dark, s.save(), s.cancel());
+        if (ok && !nameF.getText().trim().isEmpty()) {
             if (existing == null) {
                 Vendor v = store.addVendor(nameF.getText(), phoneF.getText(), areaF.getText());
                 selectedVendorId = v.id;
@@ -662,10 +671,11 @@ public final class VendorsPanel extends JPanel {
 
     private void openSettleVendorDialog(VendorUnsettledSummary sum) {
         Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         JTextField laborF = new JTextField("0");
         JTextField transF = new JTextField("0");
         JTextField notesF = new JTextField();
-        JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
+        JPanel form = new JPanel(new GridLayout(0, 2, 10, 8));
         form.add(new JLabel("Gross Sales:")); form.add(new JLabel("Rs. " + UiTheme.money(sum.unsettledGrossSales)));
         form.add(new JLabel("Commission:")); form.add(new JLabel("- Rs. " + UiTheme.money(sum.unsettledCommission)));
         form.add(new JLabel("Vendor Payable:")); form.add(new JLabel("Rs. " + UiTheme.money(sum.unsettledPayable)));
@@ -673,8 +683,8 @@ public final class VendorsPanel extends JPanel {
         form.add(new JLabel("Transport Deduction (Rs.):")); form.add(transF);
         form.add(new JLabel("Notes:")); form.add(notesF);
 
-        if (JOptionPane.showConfirmDialog(this, form, s.vendorSettlement() + " — " + sum.vendor.name,
-                JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+        if (UiTheme.showThemedFormDialog(this, s.vendorSettlement() + " — " + sum.vendor.name,
+                form, dark, s.confirm(), s.cancel())) {
             double l = 0, t = 0;
             try { l = Double.parseDouble(laborF.getText().trim()); } catch (Exception ignored) {}
             try { t = Double.parseDouble(transF.getText().trim()); } catch (Exception ignored) {}

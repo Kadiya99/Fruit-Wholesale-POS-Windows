@@ -41,12 +41,22 @@ public final class UiTheme {
     }
 
     public static void applyTheme(String hexColor, int btnRadius, boolean amoledMode) {
+        applyTheme(hexColor, btnRadius, amoledMode, false);
+    }
+
+    public static void applyTheme(String hexColor, int btnRadius, boolean amoledMode, boolean darkMode) {
         Color base = parseHexColor(hexColor, new Color(0x16, 0x7A, 0x48));
         PRIMARY = base;
         PRIMARY_HOVER = scaleColor(base, 0.82f);
         PRIMARY_SOFT = blend(base, Color.WHITE, 0.88f);
         buttonRadius = Math.max(0, Math.min(28, btnRadius));
         amoled = amoledMode;
+        try {
+            UIManager.put("OptionPane.background", bg(darkMode));
+            UIManager.put("Panel.background", bg(darkMode));
+            UIManager.put("OptionPane.messageForeground", text(darkMode));
+            UIManager.put("OptionPane.messageFont", uiFont(Font.PLAIN, 13));
+        } catch (Exception ignored) {}
     }
 
     public static Color parseHexColor(String hex, Color fallback) {
@@ -536,6 +546,157 @@ public final class UiTheme {
                 return cell;
             }
         });
+    }
+
+    /** Recursively applies the active Day / Dark / AMOLED theme to all controls in a dialog form. */
+    public static void styleTree(Container root, boolean dark) {
+        for (Component c : root.getComponents()) {
+            if (c instanceof JTextField) {
+                styleField((JTextField) c, dark);
+            } else if (c instanceof JComboBox<?>) {
+                JComboBox<?> cb = (JComboBox<?>) c;
+                styleCombo(cb, dark);
+                if (cb.isEditable() && cb.getEditor().getEditorComponent() instanceof JTextField) {
+                    JTextField ed = (JTextField) cb.getEditor().getEditorComponent();
+                    ed.setFont(uiFont(Font.PLAIN, 13));
+                    ed.setBackground(inputBg(dark));
+                    ed.setForeground(text(dark));
+                    ed.setCaretColor(text(dark));
+                    ed.setBorder(new EmptyBorder(4, 8, 4, 8));
+                }
+            } else if (c instanceof JLabel) {
+                JLabel l = (JLabel) c;
+                l.setFont(uiFont(l.getFont().getStyle(), Math.max(12, l.getFont().getSize())));
+                l.setForeground(text(dark));
+            } else if (c instanceof JCheckBox) {
+                c.setForeground(text(dark));
+                ((JCheckBox) c).setOpaque(false);
+            } else if (c instanceof JPanel && !(c instanceof RoundedCard)) {
+                ((JPanel) c).setOpaque(false);
+                styleTree((Container) c, dark);
+            } else if (c instanceof Container && !(c instanceof JButton)) {
+                styleTree((Container) c, dark);
+            }
+        }
+    }
+
+    /** Shows a fully themed modal form dialog matching Day / Dark / AMOLED + Theme Color + Button Shape. */
+    public static boolean showThemedFormDialog(
+            Component parent, String title, JPanel formPanel, boolean dark, String okLabel, String cancelLabel) {
+        Window owner = parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent);
+        JDialog dlg = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
+        final boolean[] accepted = {false};
+
+        JPanel root = new JPanel(new BorderLayout(0, 12));
+        root.setBackground(bg(dark));
+        root.setBorder(new EmptyBorder(16, 18, 14, 18));
+
+        // Accent header strip
+        JPanel hdr = new JPanel(new BorderLayout());
+        hdr.setOpaque(false);
+        JLabel titleLbl = new JLabel(title);
+        titleLbl.setFont(uiFont(Font.BOLD, 16));
+        titleLbl.setForeground(text(dark));
+        hdr.add(titleLbl, BorderLayout.WEST);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 2, 0, PRIMARY),
+                new EmptyBorder(0, 0, 8, 0)));
+        root.add(hdr, BorderLayout.NORTH);
+
+        // Styled body card
+        styleTree(formPanel, dark);
+        formPanel.setOpaque(false);
+        JPanel bodyCard = cardPanel(dark);
+        bodyCard.setLayout(new BorderLayout());
+        bodyCard.add(formPanel, BorderLayout.CENTER);
+        root.add(bodyCard, BorderLayout.CENTER);
+
+        // Footer buttons
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        foot.setOpaque(false);
+        JButton cancelBtn = secondaryButton(cancelLabel, dark);
+        cancelBtn.addActionListener(e -> dlg.dispose());
+        JButton okBtn = primaryButton(okLabel);
+        okBtn.addActionListener(e -> {
+            accepted[0] = true;
+            dlg.dispose();
+        });
+        foot.add(cancelBtn);
+        foot.add(okBtn);
+        root.add(foot, BorderLayout.SOUTH);
+
+        dlg.getRootPane().setDefaultButton(okBtn);
+        dlg.getRootPane().registerKeyboardAction(
+                e -> dlg.dispose(),
+                KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dlg.setContentPane(root);
+        dlg.pack();
+        Dimension pref = dlg.getPreferredSize();
+        dlg.setSize(Math.max(420, Math.min(760, pref.width + 24)), Math.max(210, Math.min(680, pref.height + 12)));
+        dlg.setLocationRelativeTo(owner != null ? owner : parent);
+        dlg.setVisible(true);
+        return accepted[0];
+    }
+
+    /** Shows a fully themed modal option picker dialog (returns chosen option index, or -1 if closed). */
+    public static int showThemedOptionDialog(
+            Component parent, String title, String message, boolean dark, String... options) {
+        Window owner = parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent);
+        JDialog dlg = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
+        final int[] result = {-1};
+
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setBackground(bg(dark));
+        root.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+        JLabel titleLbl = new JLabel(title);
+        titleLbl.setFont(uiFont(Font.BOLD, 16));
+        titleLbl.setForeground(text(dark));
+        titleLbl.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 2, 0, PRIMARY),
+                new EmptyBorder(0, 0, 8, 0)));
+        root.add(titleLbl, BorderLayout.NORTH);
+
+        JPanel msgCard = cardPanel(dark);
+        msgCard.setLayout(new BorderLayout());
+        JTextArea area = new JTextArea(message);
+        area.setEditable(false);
+        area.setOpaque(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setFont(uiFont(Font.PLAIN, 13));
+        area.setForeground(text(dark));
+        area.setColumns(38);
+        msgCard.add(area, BorderLayout.CENTER);
+        root.add(msgCard, BorderLayout.CENTER);
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        btns.setOpaque(false);
+        for (int i = 0; i < options.length; i++) {
+            final int idx = i;
+            JButton b;
+            if (i == 0) b = primaryButton(options[i]);
+            else if (i == 1 && options.length > 2) b = accentButton(options[i], ACCENT_INDIGO);
+            else b = secondaryButton(options[i], dark);
+            b.addActionListener(e -> {
+                result[0] = idx;
+                dlg.dispose();
+            });
+            btns.add(b);
+        }
+        root.add(btns, BorderLayout.SOUTH);
+
+        dlg.getRootPane().registerKeyboardAction(
+                e -> dlg.dispose(),
+                KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dlg.setContentPane(root);
+        dlg.pack();
+        dlg.setMinimumSize(new Dimension(440, 190));
+        dlg.setLocationRelativeTo(owner != null ? owner : parent);
+        dlg.setVisible(true);
+        return result[0];
     }
 
     public static void showFullAccessRequired(Component parent, DataStore store, String featureName, Runnable onActivated) {

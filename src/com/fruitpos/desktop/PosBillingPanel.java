@@ -553,33 +553,44 @@ public final class PosBillingPanel extends JPanel {
 
     private void openLaborPaymentDialog() {
         Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborPayment(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(440, 310);
+        dlg.setSize(460, 340);
         dlg.setLocationRelativeTo(this);
-        dlg.setLayout(new BorderLayout(8, 8));
+        JPanel root = new JPanel(new BorderLayout(8, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(14, 16, 14, 16));
 
         JPanel top = new JPanel(new BorderLayout());
-        top.setBorder(new EmptyBorder(12, 16, 4, 16));
+        top.setOpaque(false);
+        top.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 2, 0, UiTheme.PRIMARY),
+                new EmptyBorder(0, 0, 8, 0)));
         JLabel hdr = new JLabel(s.laborPayment());
         hdr.setFont(UiTheme.uiFont(Font.BOLD, 16));
-        JButton histBtn = UiTheme.secondaryButton(s.history() + " (" + store.laborPayments.size() + ")");
+        hdr.setForeground(UiTheme.text(dark));
+        JButton histBtn = UiTheme.secondaryButton(s.history() + " (" + store.laborPayments.size() + ")", dark);
         histBtn.addActionListener(e -> { dlg.dispose(); openLaborHistoryDialog(); });
         top.add(hdr, BorderLayout.WEST);
         top.add(histBtn, BorderLayout.EAST);
-        dlg.add(top, BorderLayout.NORTH);
+        root.add(top, BorderLayout.NORTH);
 
-        JPanel form = new JPanel(new GridLayout(6, 1, 4, 4));
-        form.setBorder(new EmptyBorder(8, 16, 8, 16));
-        JTextField workerF = new JTextField(); UiTheme.styleField(workerF, false);
-        JTextField amtF = new JTextField(); UiTheme.styleField(amtF, false);
-        JTextField notesF = new JTextField(); UiTheme.styleField(notesF, false);
-        form.add(new JLabel("Description / Payee")); form.add(workerF);
-        form.add(new JLabel("Amount (Rs.)")); form.add(amtF);
-        form.add(new JLabel("Notes")); form.add(notesF);
-        dlg.add(form, BorderLayout.CENTER);
+        JPanel form = new JPanel(new GridLayout(6, 1, 4, 6));
+        form.setOpaque(false);
+        JTextField workerF = new JTextField(); UiTheme.styleField(workerF, dark);
+        JTextField amtF = new JTextField(); UiTheme.styleField(amtF, dark);
+        JTextField notesF = new JTextField(); UiTheme.styleField(notesF, dark);
+        form.add(lbl("Description / Payee", dark)); form.add(workerF);
+        form.add(lbl("Amount (Rs.)", dark)); form.add(amtF);
+        form.add(lbl("Notes", dark)); form.add(notesF);
+        JPanel card = UiTheme.cardPanel(dark);
+        card.setLayout(new BorderLayout());
+        card.add(form, BorderLayout.CENTER);
+        root.add(card, BorderLayout.CENTER);
 
-        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
-        JButton cancel = UiTheme.secondaryButton(s.cancel());
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        btns.setOpaque(false);
+        JButton cancel = UiTheme.secondaryButton(s.cancel(), dark);
         cancel.addActionListener(e -> dlg.dispose());
         JButton save = UiTheme.primaryButton(s.save());
         save.addActionListener(e -> {
@@ -592,16 +603,20 @@ public final class PosBillingPanel extends JPanel {
         });
         btns.add(cancel);
         btns.add(save);
-        dlg.add(btns, BorderLayout.SOUTH);
+        root.add(btns, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
         dlg.setVisible(true);
     }
 
     private void openLaborHistoryDialog() {
         Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborHistory(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(620, 440);
+        dlg.setSize(640, 460);
         dlg.setLocationRelativeTo(this);
-        dlg.setLayout(new BorderLayout(8, 8));
+        JPanel root = new JPanel(new BorderLayout(8, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(14, 16, 14, 16));
 
         DefaultTableModel tm = new DefaultTableModel(new String[]{"Voucher", "Description / Payee", "Date / Time", "Amount (Rs.)", "Notes"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
@@ -610,10 +625,11 @@ public final class PosBillingPanel extends JPanel {
             tm.addRow(new Object[]{lp.voucherNo, lp.workerName, DT_FMT.format(Models.parseIso(lp.paidAt)), UiTheme.money(lp.amount), lp.notes});
         }
         JTable table = new JTable(tm);
-        UiTheme.styleTable(table, false, 3);
-        dlg.add(UiTheme.styledScroll(table, false), BorderLayout.CENTER);
+        UiTheme.styleTable(table, dark, 3);
+        root.add(UiTheme.styledScroll(table, dark), BorderLayout.CENTER);
 
-        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        foot.setOpaque(false);
         JButton printBtn = UiTheme.primaryButton(s.print());
         printBtn.addActionListener(e -> {
             int row = table.getSelectedRow();
@@ -622,16 +638,18 @@ public final class PosBillingPanel extends JPanel {
             ReceiptPrinter.showPreviewDialog(dlg, store,
                     ReceiptPrinter.renderLaborReceipt(lp, store.settings, s), lp.voucherNo);
         });
-        JButton close = UiTheme.secondaryButton(s.close());
+        JButton close = UiTheme.secondaryButton(s.close(), dark);
         close.addActionListener(e -> dlg.dispose());
         foot.add(printBtn);
         foot.add(close);
-        dlg.add(foot, BorderLayout.SOUTH);
+        root.add(foot, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
         dlg.setVisible(true);
     }
 
     private void openSettleCreditDialog() {
         Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         List<Customer> debtors = new ArrayList<>();
         for (Customer c : store.customers) if (c.outstandingBalance > 0.01) debtors.add(c);
         if (debtors.isEmpty()) {
@@ -651,13 +669,12 @@ public final class PosBillingPanel extends JPanel {
             }
         });
 
-        JPanel form = new JPanel(new GridLayout(6, 1, 4, 4));
+        JPanel form = new JPanel(new GridLayout(6, 1, 4, 6));
         form.add(new JLabel("Customer")); form.add(cb);
         form.add(new JLabel("Paid Amount (Rs.)")); form.add(amtF);
         form.add(new JLabel("Notes")); form.add(notesF);
 
-        int ok = JOptionPane.showConfirmDialog(this, form, s.settleCredit(), JOptionPane.OK_CANCEL_OPTION);
-        if (ok == JOptionPane.OK_OPTION) {
+        if (UiTheme.showThemedFormDialog(this, s.settleCredit(), form, dark, s.save(), s.cancel())) {
             CustomerOption opt = (CustomerOption) cb.getSelectedItem();
             double amt = parseDouble(amtF.getText());
             if (opt != null && opt.customer != null && amt > 0) {

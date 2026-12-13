@@ -175,19 +175,21 @@ public final class CustomersPanel extends JPanel {
     }
 
     private void openCustomerDialog(Customer existing) {
+        Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         JTextField nameF = new JTextField(existing != null ? existing.name : "");
         JTextField shopF = new JTextField(existing != null ? existing.shopName : "");
         JTextField phoneF = new JTextField(existing != null ? existing.phone : "");
         JTextField limitF = new JTextField(existing != null ? String.format("%.2f", existing.creditLimit) : "0");
 
-        JPanel form = new JPanel(new GridLayout(8, 1, 4, 4));
+        JPanel form = new JPanel(new GridLayout(8, 1, 4, 6));
         form.add(new JLabel("Customer Name")); form.add(nameF);
         form.add(new JLabel("Shop Name")); form.add(shopF);
         form.add(new JLabel("Phone")); form.add(phoneF);
         form.add(new JLabel("Credit Limit (Rs.)")); form.add(limitF);
 
-        if (JOptionPane.showConfirmDialog(this, form, existing == null ? "Add Customer" : "Edit Customer",
-                JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION && !nameF.getText().trim().isEmpty()) {
+        if (UiTheme.showThemedFormDialog(this, existing == null ? "Add Customer" : "Edit Customer",
+                form, dark, s.save(), s.cancel()) && !nameF.getText().trim().isEmpty()) {
             double lim = 0;
             try { lim = Double.parseDouble(limitF.getText().trim()); } catch (Exception ignored) {}
             if (existing == null) {
@@ -207,15 +209,17 @@ public final class CustomersPanel extends JPanel {
             JOptionPane.showMessageDialog(this, c.displayLabel() + " has no outstanding balance.");
             return;
         }
+        Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
         JTextField amtF = new JTextField(String.format("%.2f", c.outstandingBalance));
         JTextField notesF = new JTextField();
-        JPanel form = new JPanel(new GridLayout(5, 1, 4, 4));
+        JPanel form = new JPanel(new GridLayout(5, 1, 4, 6));
         form.add(new JLabel("Outstanding Balance: Rs. " + UiTheme.money(c.outstandingBalance)));
         form.add(new JLabel("Paid Amount (Rs.)")); form.add(amtF);
         form.add(new JLabel("Notes")); form.add(notesF);
 
-        if (JOptionPane.showConfirmDialog(this, form, store.strings().settleCredit() + " — " + c.displayLabel(),
-                JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+        if (UiTheme.showThemedFormDialog(this, s.settleCredit() + " — " + c.displayLabel(),
+                form, dark, s.save(), s.cancel())) {
             double amt = 0;
             try { amt = Double.parseDouble(amtF.getText().trim()); } catch (Exception ignored) {}
             if (amt > 0) {
