@@ -20,6 +20,20 @@ public final class DashboardPanel extends JPanel {
     private final DataStore store;
     private final IntConsumer onNavigateTab;
     private String billSearch = "";
+    private String sortField = "date"; // date | name | invoice
+    private boolean sortAsc = false;
+
+    private String displayBillCustomer(Sale sale, Strings s) {
+        String raw = sale.customerName == null ? "" : sale.customerName.trim();
+        String lower = raw.toLowerCase();
+        if (sale.customerId == null || raw.isEmpty()
+                || "walk-in customer".equals(lower)
+                || "walk-in".equals(lower)
+                || "සාමාන්‍ය ගැනුම්කරු".equals(raw)) {
+            return s.walkInCustomer();
+        }
+        return raw;
+    }
 
     public DashboardPanel(DataStore store, IntConsumer onNavigateTab) {
         this.store = store;
@@ -85,30 +99,67 @@ public final class DashboardPanel extends JPanel {
         recentCard.setLayout(new BorderLayout(10, 10));
 
         List<Sale> allRecent = store.getRecentBillsExcludingReturned();
-        List<Sale> recent = new ArrayList<>();
+        List<Sale> filtered = new ArrayList<>();
         String q = billSearch.trim().toLowerCase();
         for (Sale sl : allRecent) {
+            String custDisplay = displayBillCustomer(sl, s);
             if (q.isEmpty()
                     || sl.invoiceNo.toLowerCase().contains(q)
+                    || custDisplay.toLowerCase().contains(q)
                     || sl.customerName.toLowerCase().contains(q)
                     || sl.paymentMode.toLowerCase().contains(q)) {
-                recent.add(sl);
+                filtered.add(sl);
             }
         }
+        filtered.sort((a, b) -> {
+            int cmp;
+            if ("name".equals(sortField)) {
+                cmp = displayBillCustomer(a, s).toLowerCase()
+                        .compareTo(displayBillCustomer(b, s).toLowerCase());
+            } else if ("invoice".equals(sortField)) {
+                cmp = a.invoiceNo.toLowerCase().compareTo(b.invoiceNo.toLowerCase());
+            } else {
+                cmp = Models.parseIso(a.createdAt).compareTo(Models.parseIso(b.createdAt));
+            }
+            if (cmp == 0) cmp = Integer.compare(a.id, b.id);
+            return sortAsc ? cmp : -cmp;
+        });
+        int maxBills = store.settings.recentBillsLimit > 0 ? store.settings.recentBillsLimit : 5;
+        List<Sale> recent = filtered.size() > maxBills ? new ArrayList<>(filtered.subList(0, maxBills)) : filtered;
 
         JPanel recHeader = new JPanel(new BorderLayout(10, 0));
         recHeader.setOpaque(false);
-        JLabel recTitle = new JLabel(s.recentBills() + "  (" + recent.size() + ")");
+        JLabel recTitle = new JLabel(s.recentBills() + "  (" + recent.size() + " / " + maxBills + ")");
         recTitle.setFont(UiTheme.uiFont(Font.BOLD, 16));
         recTitle.setForeground(UiTheme.text(dark));
 
         JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         searchRow.setOpaque(false);
-        JTextField searchF = new JTextField(billSearch, 18);
+
+        JComboBox<String> sortCb = new JComboBox<>(new String[]{
+            s.t("දිනය (Date)", "Sort: Date"),
+            s.t("නම (Name)", "Sort: Name"),
+            s.t("බිල් අංකය (Invoice)", "Sort: Invoice No")
+        });
+        sortCb.setSelectedIndex("name".equals(sortField) ? 1 : ("invoice".equals(sortField) ? 2 : 0));
+        UiTheme.styleCombo(sortCb, dark);
+        sortCb.addActionListener(e -> {
+            int idx = sortCb.getSelectedIndex();
+            sortField = idx == 1 ? "name" : (idx == 2 ? "invoice" : "date");
+            rebuild();
+        });
+
+        JButton orderBtn = UiTheme.secondaryButton(
+                sortAsc ? s.t("↑ ආරෝහණ", "↑ Asc") : s.t("↓ අවරෝහණ", "↓ Desc"), dark);
+        orderBtn.addActionListener(e -> { sortAsc = !sortAsc; rebuild(); });
+
+        JTextField searchF = new JTextField(billSearch, 15);
         UiTheme.styleField(searchF, dark);
         searchF.addActionListener(e -> { billSearch = searchF.getText(); rebuild(); });
         JButton findB = UiTheme.secondaryButton(s.search(), dark);
         findB.addActionListener(e -> { billSearch = searchF.getText(); rebuild(); });
+        searchRow.add(sortCb);
+        searchRow.add(orderBtn);
         searchRow.add(searchF);
         searchRow.add(findB);
 
@@ -131,7 +182,7 @@ public final class DashboardPanel extends JPanel {
             }
             tm.addRow(new Object[]{
                 sale.invoiceNo,
-                sale.customerName,
+                displayBillCustomer(sale, s),
                 TS_FMT.format(Models.parseIso(sale.createdAt)),
                 sale.paymentMode.toUpperCase(),
                 UiTheme.money(sale.totalAmount),

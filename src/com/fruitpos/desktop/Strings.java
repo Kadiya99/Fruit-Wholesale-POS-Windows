@@ -44,8 +44,9 @@ public final class Strings {
     public String stockIn() { return t("බඩු භාරගැනීම", "Stock In"); }
     public String settleCredit() { return t("ණය පියවීම", "Settle Credit"); }
     public String returnItem() { return t("ආපසු භාරගැනීම", "Return Item"); }
-    public String laborPayment() { return t("කම්කරු ගෙවීම", "Labor Payment"); }
-    public String laborHistory() { return t("කම්කරු ගෙවීම් ඉතිහාසය", "Labor History"); }
+    public String laborPayment() { return t("වෙනත් ගෙවීම්", "Other Payments"); }
+    public String laborHistory() { return t("වෙනත් ගෙවීම් ඉතිහාසය", "Other Payments History"); }
+    public String walkInCustomer() { return t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer"); }
 
     public String stocks() { return t("තොග (Stocks)", "Stocks"); }
     public String vendorStock() { return t("වෙන්ඩර් තොග", "Vendor Stock"); }

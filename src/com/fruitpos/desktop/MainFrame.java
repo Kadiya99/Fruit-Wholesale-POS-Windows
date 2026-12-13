@@ -43,6 +43,7 @@ public final class MainFrame extends JFrame {
     private UiTheme.RoundedButton langBtn;
     private UiTheme.RoundedButton lockBtn;
     private UiTheme.RoundedButton logsBtn;
+    private UiTheme.RoundedButton updateBtn;
     private javax.swing.Timer autoRefreshTimer;
 
     public MainFrame(DataStore store) {
@@ -157,7 +158,7 @@ public final class MainFrame extends JFrame {
         for (int i = 0; i < 6; i++) {
             final int idx = i;
             UiTheme.RoundedButton btn = new UiTheme.RoundedButton(
-                    "", new Color(0, 0, 0, 0), UiTheme.sidebarHover(false), Color.WHITE, null, 10);
+                    "", new Color(0, 0, 0, 0), UiTheme.sidebarHover(false), Color.WHITE, null, -1);
             btn.setHorizontalAlignment(SwingConstants.LEFT);
             btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
             btn.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -172,13 +173,13 @@ public final class MainFrame extends JFrame {
         foot.setOpaque(false);
         foot.setLayout(new BoxLayout(foot, BoxLayout.Y_AXIS));
 
-        UiTheme.RoundedButton updateBtn = new UiTheme.RoundedButton(
+        updateBtn = new UiTheme.RoundedButton(
                 "Check for Updates",
-                new Color(0x1E, 0x60, 0x3D),
-                new Color(0x25, 0x76, 0x4C),
+                UiTheme.sidebarHover(false),
+                UiTheme.sidebarActive(false),
                 Color.WHITE,
-                new Color(0x4A, 0x9B, 0x70),
-                8);
+                null,
+                -1);
         updateBtn.setFont(UiTheme.uiFont(Font.BOLD, 12));
         updateBtn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
         updateBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -329,6 +330,10 @@ public final class MainFrame extends JFrame {
         for (UiTheme.RoundedButton b : new UiTheme.RoundedButton[]{logsBtn, lockBtn, themeBtn, langBtn}) {
             b.setPalette(secFill, secHov, secFg, secBrd);
         }
+        if (updateBtn != null) {
+            updateBtn.setPalette(UiTheme.sidebarHover(dark), UiTheme.sidebarActive(dark), Color.WHITE, null);
+        }
+        sidebar.repaint();
         logsBtn.setText(s.navLogs());
         themeBtn.setText(dark ? s.t("දිවා (Day)", "Day Mode") : s.t("රාත්‍රී (Night)", "Night Mode"));
         langBtn.setText("si".equals(store.settings.language) ? "EN" : "සිංහල");

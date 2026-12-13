@@ -199,6 +199,22 @@ public final class PosDesktopTest {
         assertTrue(AppUpdateService.compareVersions("v1.1.3", "1.1.3") == 0, "v1.1.3 must equal 1.1.3");
         assertTrue(AppUpdateService.compareVersions("1.2.0", "1.1.9") > 0, "1.2.0 must be newer than 1.1.9");
         assertTrue(AppUpdateService.compareVersions("1.1.2", "1.1.3") < 0, "1.1.2 must be older than 1.1.3");
+
+        // v1.1.4 Theme, Recent Bills Limit & Firebase Bill-Sync Interval round-trip
+        Models.ShopSettings cfg = new Models.ShopSettings();
+        cfg.themeColorHex = "#0D6EFD";
+        cfg.buttonRadius = 24;
+        cfg.recentBillsLimit = 10;
+        cfg.firebaseSyncBillInterval = 5;
+        Models.ShopSettings restored = Models.ShopSettings.fromMap(cfg.toMap());
+        assertTrue("#0D6EFD".equals(restored.themeColorHex), "themeColorHex round-trip failed");
+        assertTrue(restored.buttonRadius == 24, "buttonRadius round-trip failed");
+        assertTrue(restored.recentBillsLimit == 10, "recentBillsLimit round-trip failed");
+        assertTrue(restored.firebaseSyncBillInterval == 5, "firebaseSyncBillInterval round-trip failed");
+        UiTheme.applyTheme(restored.themeColorHex, restored.buttonRadius);
+        assertTrue(UiTheme.buttonRadius == 24, "UiTheme buttonRadius apply failed");
+        assertTrue("#0D6EFD".equals(UiTheme.toHexColor(UiTheme.PRIMARY)), "UiTheme primary hex apply failed");
+        assertTrue("Other Payments".equals(new Strings("en").laborPayment()), "Other Payments rename check failed");
     }
 
     private static void assertTrue(boolean cond, String msg) {

@@ -137,7 +137,7 @@ public final class ReportsPanel extends JPanel {
             {"Credit Given", "Rs. " + UiTheme.money(d.creditGiven)},
             {"Credit Collected", "Rs. " + UiTheme.money(d.creditPaymentsCollected)},
             {"Today's Returns", "Rs. " + UiTheme.money(d.totalReturns)},
-            {"Today's Labor Payments", "Rs. " + UiTheme.money(d.laborPaymentsTotal)},
+            {"Today's Other Payments", "Rs. " + UiTheme.money(d.laborPaymentsTotal)},
             {"Cash in Hand", "Rs. " + UiTheme.money(d.totalCashInHand())}
         };
         DefaultTableModel tm = new DefaultTableModel(new String[]{"Metric (Click for Brief History)", "Value"}, 0) {
@@ -215,7 +215,7 @@ public final class ReportsPanel extends JPanel {
                 lines.add("Partial Cash: + Rs. " + UiTheme.money(d.partialCashCollected));
                 lines.add("Credit Collected: + Rs. " + UiTheme.money(d.creditPaymentsCollected));
                 lines.add("Cash Refunds: - Rs. " + UiTheme.money(d.cashRefunds));
-                lines.add("Labor Payments: - Rs. " + UiTheme.money(d.laborPaymentsTotal));
+                lines.add("Other Payments: - Rs. " + UiTheme.money(d.laborPaymentsTotal));
                 lines.add("Cash in Hand: Rs. " + UiTheme.money(d.totalCashInHand()));
         }
         showBriefHistoryDialog(title + " — " + store.strings().briefHistory(), lines);
@@ -230,7 +230,7 @@ public final class ReportsPanel extends JPanel {
                 "Credit Given: Rs. " + UiTheme.money(d.creditGiven),
                 "Credit Collected: Rs. " + UiTheme.money(d.creditPaymentsCollected),
                 "Returns: Rs. " + UiTheme.money(d.totalReturns),
-                "Labor Payments: Rs. " + UiTheme.money(d.laborPaymentsTotal),
+                "Other Payments: Rs. " + UiTheme.money(d.laborPaymentsTotal),
                 "Commission: Rs. " + UiTheme.money(d.totalCommission),
                 "Cash in Hand: Rs. " + UiTheme.money(d.totalCashInHand())
         );
@@ -450,7 +450,7 @@ public final class ReportsPanel extends JPanel {
                 rows.add(new String[]{"Credit Given (Rs.)", String.format("%.2f", d.creditGiven)});
                 rows.add(new String[]{"Credit Collected (Rs.)", String.format("%.2f", d.creditPaymentsCollected)});
                 rows.add(new String[]{"Returns (Rs.)", String.format("%.2f", d.totalReturns)});
-                rows.add(new String[]{"Labor Payments (Rs.)", String.format("%.2f", d.laborPaymentsTotal)});
+                rows.add(new String[]{"Other Payments (Rs.)", String.format("%.2f", d.laborPaymentsTotal)});
                 rows.add(new String[]{"Commission (Rs.)", String.format("%.2f", d.totalCommission)});
                 rows.add(new String[]{"Cash in Hand (Rs.)", String.format("%.2f", d.totalCashInHand())});
                 break;

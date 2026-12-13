@@ -446,10 +446,6 @@ public final class VendorsPanel extends JPanel {
 
     public void chooseStockTypeAndOpenStockIn(Vendor preselected) {
         Strings s = store.strings();
-        if (store.vendors.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please add a vendor first.");
-            return;
-        }
         Object[] opts = {s.vendorStock(), s.purchasedStock(), s.cancel()};
         int choice = JOptionPane.showOptionDialog(
                 this,
@@ -471,20 +467,90 @@ public final class VendorsPanel extends JPanel {
         boolean purchased = "purchased".equals(source);
 
         JComboBox<String> vendorCb = new JComboBox<>();
-        int selIdx = 0;
+        Runnable reloadVendors = () -> {
+            vendorCb.removeAllItems();
+            for (Vendor v : store.vendors) vendorCb.addItem(v.displayNameWithArea());
+        };
+        reloadVendors.run();
+        int selIdx = -1;
         for (int i = 0; i < store.vendors.size(); i++) {
             Vendor v = store.vendors.get(i);
-            vendorCb.addItem(v.displayNameWithArea());
-            if ((isEdit && v.id == existing.vendorId) || (preselected != null && v.id == preselected.id)) selIdx = i;
+            if ((isEdit && v.id == existing.vendorId) || (preselected != null && v.id == preselected.id)) {
+                selIdx = i;
+                break;
+            }
         }
-        vendorCb.setSelectedIndex(selIdx);
+        if (selIdx < 0 && !store.vendors.isEmpty()) selIdx = 0;
+        if (selIdx >= 0) vendorCb.setSelectedIndex(selIdx);
+
+        JButton addVendorInlineBtn = UiTheme.secondaryButton("+ " + s.t("වෙන්ඩර් එක් කරන්න", "Add Vendor"));
+        addVendorInlineBtn.addActionListener(e -> {
+            JTextField nameF = new JTextField();
+            JTextField phoneF = new JTextField();
+            JTextField areaF = new JTextField();
+            JPanel vf = new JPanel(new GridLayout(6, 1, 4, 4));
+            vf.add(new JLabel("Vendor Name")); vf.add(nameF);
+            vf.add(new JLabel("Phone")); vf.add(phoneF);
+            vf.add(new JLabel("Village / Area")); vf.add(areaF);
+            int vok = JOptionPane.showConfirmDialog(this, vf,
+                    s.t("නව වෙන්ඩර් කෙනෙක්", "Add Vendor"), JOptionPane.OK_CANCEL_OPTION);
+            if (vok == JOptionPane.OK_OPTION && !nameF.getText().trim().isEmpty()) {
+                Vendor added = store.addVendor(nameF.getText(), phoneF.getText(), areaF.getText());
+                selectedVendorId = added.id;
+                reloadVendors.run();
+                for (int i = 0; i < store.vendors.size(); i++) {
+                    if (store.vendors.get(i).id == added.id) {
+                        vendorCb.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+        });
+        JPanel vendorRow = new JPanel(new BorderLayout(6, 0));
+        vendorRow.add(vendorCb, BorderLayout.CENTER);
+        vendorRow.add(addVendorInlineBtn, BorderLayout.EAST);
 
         JTextField supplierF = new JTextField(isEdit ? existing.supplierName : "");
         JTextField batchF = new JTextField(isEdit ? existing.batchCode : store.generateNextBatchCode(purchased));
         JComboBox<String> fruitCb = new JComboBox<>();
         fruitCb.setEditable(true);
-        for (FruitCatalogItem f : store.fruits) fruitCb.addItem(f.name);
+        Runnable reloadFruits = () -> {
+            fruitCb.removeAllItems();
+            for (FruitCatalogItem f : store.fruits) fruitCb.addItem(f.name);
+        };
+        reloadFruits.run();
         if (isEdit) fruitCb.setSelectedItem(existing.fruitName);
+
+        JButton addFruitInlineBtn = UiTheme.secondaryButton("+ " + s.t("පළතුරක් එක් කරන්න", "Add Fruit Type"));
+        addFruitInlineBtn.addActionListener(e -> {
+            JTextField siF = new JTextField();
+            JTextField enF = new JTextField();
+            JPanel ff = new JPanel(new GridLayout(4, 1, 4, 4));
+            ff.add(new JLabel("Fruit Name (Sinhala):")); ff.add(siF);
+            ff.add(new JLabel("Fruit Name (English):")); ff.add(enF);
+            int fok = JOptionPane.showConfirmDialog(this, ff,
+                    s.t("නව පළතුරු වර්ගයක් එක් කරන්න", "Add Fruit Type"), JOptionPane.OK_CANCEL_OPTION);
+            if (fok == JOptionPane.OK_OPTION) {
+                String si = siF.getText().trim();
+                String en = enF.getText().trim();
+                if (!si.isEmpty() || !en.isEmpty()) {
+                    store.addFruit(si.isEmpty() ? en : si, en.isEmpty() ? si : en);
+                    reloadFruits.run();
+                    String combined = (si.isEmpty() ? en : si) + (en.isEmpty() || en.equals(si) ? "" : " / " + en);
+                    String matched = combined;
+                    for (FruitCatalogItem item : store.fruits) {
+                        if ((!si.isEmpty() && item.nameSi.equalsIgnoreCase(si))
+                                || (!en.isEmpty() && item.nameEn.equalsIgnoreCase(en))) {
+                            matched = item.name;
+                        }
+                    }
+                    fruitCb.setSelectedItem(matched);
+                }
+            }
+        });
+        JPanel fruitRow = new JPanel(new BorderLayout(6, 0));
+        fruitRow.add(fruitCb, BorderLayout.CENTER);
+        fruitRow.add(addFruitInlineBtn, BorderLayout.EAST);
 
         JComboBox<String> unitCb = new JComboBox<>(new String[]{"KG", "Boxes"});
         if (isEdit && existing.isBoxes()) unitCb.setSelectedIndex(1);
@@ -500,7 +566,7 @@ public final class VendorsPanel extends JPanel {
         form.add(new JLabel("Stock Type:"));
         form.add(new JLabel(purchased ? s.purchasedStock() : s.vendorStock()));
         form.add(new JLabel("Vendor:"));
-        form.add(vendorCb);
+        form.add(vendorRow);
         if (purchased) {
             form.add(new JLabel("Supplier / Seller (Optional):"));
             form.add(supplierF);
@@ -508,7 +574,7 @@ public final class VendorsPanel extends JPanel {
         form.add(new JLabel("Batch Code:"));
         form.add(batchF);
         form.add(new JLabel("Fruit Type:"));
-        form.add(fruitCb);
+        form.add(fruitRow);
         form.add(new JLabel("Unit (KG / Boxes):"));
         form.add(unitCb);
         form.add(new JLabel("Quantity:"));
@@ -524,11 +590,16 @@ public final class VendorsPanel extends JPanel {
                 isEdit ? "Edit Stock" : (purchased ? s.purchasedStock() : s.vendorStock()),
                 JOptionPane.OK_CANCEL_OPTION);
         if (ok == JOptionPane.OK_OPTION) {
+            int vIdx = vendorCb.getSelectedIndex();
+            if (vIdx < 0 || vIdx >= store.vendors.size()) {
+                JOptionPane.showMessageDialog(this, "Please add or select a vendor first.");
+                return;
+            }
             double qty;
             try { qty = Double.parseDouble(qtyF.getText().trim()); } catch (Exception ex) { return; }
-            String fruit = String.valueOf(fruitCb.getSelectedItem()).trim();
+            String fruit = fruitCb.getSelectedItem() == null ? "" : String.valueOf(fruitCb.getSelectedItem()).trim();
             if (fruit.isEmpty() || qty <= 0) return;
-            Vendor v = store.vendors.get(vendorCb.getSelectedIndex());
+            Vendor v = store.vendors.get(vIdx);
             String unit = unitCb.getSelectedIndex() == 1 ? "boxes" : "kg";
             double unitCost = 0;
             try { unitCost = Double.parseDouble(unitCostF.getText().trim()); } catch (Exception ignored) {}

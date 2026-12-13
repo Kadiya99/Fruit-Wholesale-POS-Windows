@@ -4,6 +4,25 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.1.4] — 2026-12-13
+
+### ✨ New Features & UI Improvements
+- **Custom Themes (Theme Colors & Button Shapes)**:
+  - Choose from 8 built-in theme color presets or pick any custom color via the **Custom Color** picker in **Settings** to dynamically theme the sidebar, buttons, highlights, and tables.
+  - Customize **Button Shape** across the desktop app (**Square 2px**, **Soft 10px**, **Rounded 16px**, **Pill 24px**).
+- **Recent Bills Sorting, Display Limit & Localized Walk-in Name**:
+  - Sort **Recent Bills** by **Date**, **Name**, or **Invoice Number** in **Ascending / Descending** order.
+  - Shows up to **5** Recent Bills by default; adjust to **5**, **10**, or **20** in **Settings**.
+  - Walk-in Customer bills automatically render in your currently active language (`සාමාන්‍ය ගැනුම්කරු` / `Walk-in Customer`).
+- **Renamed "Labor Payment" to "Other Payments"**:
+  - Updated labels across POS Billing, History, Reports, CSV export, and Receipts to **Other Payments** (`වෙනත් ගෙවීම්`) while preserving full backup compatibility.
+- **Configurable Automatic Firebase Sync by Bill Count**:
+  - Automatically syncs to Firebase after issuing bills based on your configured interval in **Settings** (**Every 1, 3, 5, or Custom** bills).
+- **Inline "Add Vendor" & "Add Fruit Type" Inside Stock In**:
+  - Inside **Vendors → Stock In** (on **both** *Vendor Stock* and *Purchased Stock*), click **+ Add Vendor** or **+ Add Fruit Type** to create and auto-select without leaving Stock In.
+
+---
+
 ## [v1.1.3] — 2026-12-11
 
 ### ✨ New Features

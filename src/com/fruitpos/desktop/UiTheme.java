@@ -20,9 +20,10 @@ import java.text.DecimalFormat;
  * elevated cards, status pill renderers, and full Day / Night mode styling.
  */
 public final class UiTheme {
-    public static final Color PRIMARY = new Color(0x16, 0x7A, 0x48);
-    public static final Color PRIMARY_HOVER = new Color(0x12, 0x65, 0x3B);
-    public static final Color PRIMARY_SOFT = new Color(0xE6, 0xF4, 0xEC);
+    public static Color PRIMARY = new Color(0x16, 0x7A, 0x48);
+    public static Color PRIMARY_HOVER = new Color(0x12, 0x65, 0x3B);
+    public static Color PRIMARY_SOFT = new Color(0xE6, 0xF4, 0xEC);
+    public static int buttonRadius = 10;
     public static final Color ACCENT_TEAL = new Color(0x0D, 0x94, 0x88);
     public static final Color ACCENT_AMBER = new Color(0xD9, 0x77, 0x06);
     public static final Color ACCENT_BLUE = new Color(0x25, 0x63, 0xEB);
@@ -33,12 +34,64 @@ public final class UiTheme {
 
     private UiTheme() {}
 
+    public static void applyTheme(String hexColor, int btnRadius) {
+        Color base = parseHexColor(hexColor, new Color(0x16, 0x7A, 0x48));
+        PRIMARY = base;
+        PRIMARY_HOVER = scaleColor(base, 0.82f);
+        PRIMARY_SOFT = blend(base, Color.WHITE, 0.88f);
+        buttonRadius = Math.max(0, Math.min(28, btnRadius));
+    }
+
+    public static Color parseHexColor(String hex, Color fallback) {
+        if (hex == null) return fallback;
+        String clean = hex.trim().replace("#", "");
+        if (clean.length() != 6) return fallback;
+        try {
+            int rgb = Integer.parseInt(clean, 16);
+            return new Color((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    public static String toHexColor(Color c) {
+        if (c == null) return "#167A48";
+        return String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
+    }
+
+    private static Color scaleColor(Color c, float factor) {
+        int r = Math.max(0, Math.min(255, Math.round(c.getRed() * factor)));
+        int g = Math.max(0, Math.min(255, Math.round(c.getGreen() * factor)));
+        int b = Math.max(0, Math.min(255, Math.round(c.getBlue() * factor)));
+        return new Color(r, g, b);
+    }
+
+    private static Color blend(Color a, Color b, float ratioB) {
+        float ratioA = 1.0f - ratioB;
+        int r = Math.max(0, Math.min(255, Math.round(a.getRed() * ratioA + b.getRed() * ratioB)));
+        int g = Math.max(0, Math.min(255, Math.round(a.getGreen() * ratioA + b.getGreen() * ratioB)));
+        int bl = Math.max(0, Math.min(255, Math.round(a.getBlue() * ratioA + b.getBlue() * ratioB)));
+        return new Color(r, g, bl);
+    }
+
     public static String money(double v) { return MONEY.format(v); }
 
     public static Color bg(boolean dark) { return dark ? new Color(0x0F, 0x14, 0x12) : new Color(0xF1, 0xF5, 0xF3); }
-    public static Color sidebarBg(boolean dark) { return dark ? new Color(0x14, 0x1C, 0x18) : new Color(0x11, 0x4B, 0x2F); }
-    public static Color sidebarHover(boolean dark) { return dark ? new Color(0x1E, 0x2B, 0x24) : new Color(0x19, 0x60, 0x3D); }
-    public static Color sidebarActive(boolean dark) { return dark ? new Color(0x1D, 0x6F, 0x44) : new Color(0x22, 0x7E, 0x50); }
+    public static Color sidebarBg(boolean dark) {
+        return dark ? blend(PRIMARY, new Color(0x10, 0x15, 0x13), 0.86f) : scaleColor(PRIMARY, 0.62f);
+    }
+    public static Color sidebarHover(boolean dark) {
+        return dark ? blend(PRIMARY, new Color(0x18, 0x22, 0x1E), 0.72f) : scaleColor(PRIMARY, 0.80f);
+    }
+    public static Color sidebarActive(boolean dark) {
+        return dark ? scaleColor(PRIMARY, 0.90f) : PRIMARY;
+    }
+    public static Color selectionBg(boolean dark) {
+        return dark ? blend(PRIMARY, new Color(0x18, 0x22, 0x1E), 0.55f) : blend(PRIMARY, Color.WHITE, 0.82f);
+    }
+    public static Color selectionFg(boolean dark) {
+        return dark ? Color.WHITE : scaleColor(PRIMARY, 0.55f);
+    }
     public static Color card(boolean dark) { return dark ? new Color(0x18, 0x20, 0x1C) : Color.WHITE; }
     public static Color cardAlt(boolean dark) { return dark ? new Color(0x1E, 0x28, 0x23) : new Color(0xF7, 0xFA, 0xF8); }
     public static Color inputBg(boolean dark) { return dark ? new Color(0x22, 0x2D, 0x27) : Color.WHITE; }
@@ -60,7 +113,7 @@ public final class UiTheme {
         private Color hoverColor;
         private Color borderColor;
         private boolean hovered = false;
-        private final int radius;
+        private int radius;
 
         public RoundedButton(String text, Color fill, Color hover, Color fg, Color border, int radius) {
             super(text);
@@ -90,18 +143,24 @@ public final class UiTheme {
             repaint();
         }
 
+        public void setCornerRadius(int radius) {
+            this.radius = radius;
+            repaint();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int r = radius < 0 ? buttonRadius : radius;
             Color bg = !isEnabled()
                     ? new Color(0x9C, 0xA3, 0xAF, 120)
                     : (hovered ? hoverColor : fillColor);
             g2.setColor(bg);
-            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, r, r);
             if (borderColor != null) {
                 g2.setColor(borderColor);
-                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, r, r);
             }
             g2.dispose();
             super.paintComponent(g);
@@ -150,11 +209,11 @@ public final class UiTheme {
     }
 
     public static JButton primaryButton(String text) {
-        return new RoundedButton(text, PRIMARY, PRIMARY_HOVER, Color.WHITE, null, 10);
+        return new RoundedButton(text, PRIMARY, PRIMARY_HOVER, Color.WHITE, null, -1);
     }
 
     public static JButton accentButton(String text, Color color) {
-        return new RoundedButton(text, color, color.darker(), Color.WHITE, null, 10);
+        return new RoundedButton(text, color, color.darker(), Color.WHITE, null, -1);
     }
 
     public static JButton secondaryButton(String text) {
@@ -164,11 +223,11 @@ public final class UiTheme {
     public static JButton secondaryButton(String text, boolean dark) {
         Color fill = dark ? new Color(0x23, 0x2F, 0x29) : new Color(0xF8, 0xFA, 0xF9);
         Color hov = dark ? new Color(0x2D, 0x3D, 0x35) : new Color(0xE8, 0xF0, 0xEC);
-        return new RoundedButton(text, fill, hov, text(dark), border(dark), 10);
+        return new RoundedButton(text, fill, hov, text(dark), border(dark), -1);
     }
 
     public static JButton dangerButton(String text) {
-        return new RoundedButton(text, ACCENT_RED, ACCENT_RED.darker(), Color.WHITE, null, 10);
+        return new RoundedButton(text, ACCENT_RED, ACCENT_RED.darker(), Color.WHITE, null, -1);
     }
 
     public static JPanel cardPanel(boolean dark) {
@@ -260,8 +319,8 @@ public final class UiTheme {
                 popup.setBorder(BorderFactory.createLineBorder(border(dark), 1));
                 popup.getList().setBackground(card(dark));
                 popup.getList().setForeground(text(dark));
-                popup.getList().setSelectionBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
-                popup.getList().setSelectionForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
+                popup.getList().setSelectionBackground(selectionBg(dark));
+                popup.getList().setSelectionForeground(selectionFg(dark));
                 return popup;
             }
         });
@@ -277,8 +336,8 @@ public final class UiTheme {
                     l.setBackground(cardAlt(dark));
                     l.setForeground(muted(dark));
                 } else if (isSelected && index >= 0) {
-                    l.setBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
-                    l.setForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
+                    l.setBackground(selectionBg(dark));
+                    l.setForeground(selectionFg(dark));
                 } else {
                     l.setBackground(index == -1 ? inputBg(dark) : card(dark));
                     l.setForeground(text(dark));
@@ -325,8 +384,8 @@ public final class UiTheme {
         table.setShowHorizontalLines(true);
         table.setShowVerticalLines(false);
         table.setIntercellSpacing(new Dimension(0, 1));
-        table.setSelectionBackground(dark ? new Color(0x1E, 0x4D, 0x34) : new Color(0xDC, 0xF2, 0xE5));
-        table.setSelectionForeground(dark ? Color.WHITE : new Color(0x0E, 0x4A, 0x2B));
+        table.setSelectionBackground(selectionBg(dark));
+        table.setSelectionForeground(selectionFg(dark));
 
         java.util.Set<Integer> rightCols = new java.util.HashSet<>();
         for (int c : rightAlignCols) rightCols.add(c);

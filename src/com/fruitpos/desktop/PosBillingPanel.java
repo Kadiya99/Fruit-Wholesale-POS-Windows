@@ -573,7 +573,7 @@ public final class PosBillingPanel extends JPanel {
         JTextField workerF = new JTextField(); UiTheme.styleField(workerF, false);
         JTextField amtF = new JTextField(); UiTheme.styleField(amtF, false);
         JTextField notesF = new JTextField(); UiTheme.styleField(notesF, false);
-        form.add(new JLabel("Worker Name / Description")); form.add(workerF);
+        form.add(new JLabel("Description / Payee")); form.add(workerF);
         form.add(new JLabel("Amount (Rs.)")); form.add(amtF);
         form.add(new JLabel("Notes")); form.add(notesF);
         dlg.add(form, BorderLayout.CENTER);
@@ -603,7 +603,7 @@ public final class PosBillingPanel extends JPanel {
         dlg.setLocationRelativeTo(this);
         dlg.setLayout(new BorderLayout(8, 8));
 
-        DefaultTableModel tm = new DefaultTableModel(new String[]{"Voucher", "Worker", "Date / Time", "Amount (Rs.)", "Notes"}, 0) {
+        DefaultTableModel tm = new DefaultTableModel(new String[]{"Voucher", "Description / Payee", "Date / Time", "Amount (Rs.)", "Notes"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         for (LaborPayment lp : store.laborPayments) {

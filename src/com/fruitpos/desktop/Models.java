@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.1.3";
+    public static final String APP_VERSION = "1.1.4";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -611,6 +611,10 @@ public final class Models {
         public boolean appLockEnabled = false;
         public String appLockPin = "";
         public boolean darkMode = false;
+        public String themeColorHex = "#167A48";
+        public int buttonRadius = 10; // 2=Square, 10=Soft, 16=Rounded, 24=Pill
+        public int recentBillsLimit = 5; // 5, 10, 20
+        public int firebaseSyncBillInterval = 1; // 1, 3, 5, or custom >= 1
         public int autoRefreshSeconds = 0;
         public String signedInPhone = "";
         public boolean phoneSignInCompleted = false;
@@ -664,6 +668,10 @@ public final class Models {
             m.put("app_lock_enabled", appLockEnabled);
             m.put("app_lock_pin", appLockPin);
             m.put("dark_mode", darkMode);
+            m.put("theme_color_hex", themeColorHex);
+            m.put("button_radius", buttonRadius);
+            m.put("recent_bills_limit", recentBillsLimit);
+            m.put("firebase_sync_bill_interval", firebaseSyncBillInterval);
             m.put("auto_refresh_seconds", autoRefreshSeconds);
             m.put("signed_in_phone", signedInPhone);
             m.put("phone_sign_in_completed", phoneSignInCompleted);
@@ -713,6 +721,11 @@ public final class Models {
             s.appLockEnabled = MiniJson.bool(m, "app_lock_enabled", false);
             s.appLockPin = MiniJson.str(m, "app_lock_pin", "");
             s.darkMode = MiniJson.bool(m, "dark_mode", false);
+            s.themeColorHex = MiniJson.str(m, "theme_color_hex", "#167A48");
+            s.buttonRadius = Math.max(0, Math.min(28, MiniJson.numInt(m, "button_radius", 10)));
+            int rawLimit = MiniJson.numInt(m, "recent_bills_limit", 5);
+            s.recentBillsLimit = (rawLimit == 5 || rawLimit == 10 || rawLimit == 20) ? rawLimit : (rawLimit <= 5 ? 5 : (rawLimit <= 10 ? 10 : 20));
+            s.firebaseSyncBillInterval = Math.max(1, Math.min(1000, MiniJson.numInt(m, "firebase_sync_bill_interval", 1)));
             s.autoRefreshSeconds = MiniJson.numInt(m, "auto_refresh_seconds", 0);
             s.signedInPhone = MiniJson.str(m, "signed_in_phone", "");
             s.phoneSignInCompleted = MiniJson.bool(m, "phone_sign_in_completed", false);

@@ -38,6 +38,7 @@ public final class DataStore {
     private final List<Runnable> listeners = new ArrayList<>();
     private final java.util.Timer autoSyncTimer = new java.util.Timer("FirebaseAutoSync", true);
     private java.util.TimerTask pendingAutoSync = null;
+    private int billsSinceLastFirebaseSync = 0;
 
     public DataStore(Path dataDir) {
         this.dataDir = dataDir;
@@ -57,7 +58,17 @@ public final class DataStore {
         for (Runnable r : new ArrayList<>(listeners)) {
             try { r.run(); } catch (Exception ignored) {}
         }
-        scheduleFirebaseAutoSyncIfEnabled();
+    }
+
+    /** Triggers debounced background Firebase sync after issuing N bills (Full Access + Auto-Sync + Signed In). */
+    private synchronized void onBillIssuedForFirebaseSync() {
+        if (!isFullAccess() || !settings.firebaseAutoSyncEnabled || !firebase.isSignedIn()) return;
+        billsSinceLastFirebaseSync++;
+        int interval = Math.max(1, settings.firebaseSyncBillInterval);
+        if (billsSinceLastFirebaseSync >= interval) {
+            billsSinceLastFirebaseSync = 0;
+            scheduleFirebaseAutoSyncIfEnabled();
+        }
     }
 
     /** Debounced background Firebase sync (Full Access + Auto-Sync enabled + Signed In). */
@@ -105,6 +116,7 @@ public final class DataStore {
             if (fruits.isEmpty()) seedDefaultFruits();
         }
         recomputeLicense();
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius);
         AppLogger.get().info("System", "Windows POS started (v" + APP_VERSION + ")",
                 "DeviceID: " + deviceId + " | Plan: " + (isFullAccess() ? "Full Access" : "Free Tier"));
     }
@@ -459,6 +471,7 @@ public final class DataStore {
             updated.appLockEnabled = false;
         }
         this.settings = updated;
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius);
         recomputeLicense();
         save();
         notifyChanged();
@@ -685,7 +698,7 @@ public final class DataStore {
     }
 
     public synchronized LaborPayment recordLaborPayment(String workerName, double amount, String notes) {
-        if (!isFullAccess()) throw new IllegalStateException("Labor Payment requires Full Access.");
+        if (!isFullAccess()) throw new IllegalStateException("Other Payments requires Full Access.");
         LaborPayment lp = new LaborPayment();
         lp.id = nextId(laborPayments, x -> x.id);
         lp.voucherNo = "#LB-" + (1000 + lp.id);
@@ -797,6 +810,7 @@ public final class DataStore {
         }
         save();
         notifyChanged();
+        onBillIssuedForFirebaseSync();
         return sale;
     }
 

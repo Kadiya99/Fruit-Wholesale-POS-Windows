@@ -89,6 +89,119 @@ public final class SettingsPanel extends JPanel {
         content.add(licCard);
         content.add(Box.createVerticalStrut(12));
 
+        // 1B. Appearance, Theme Colors, Button Shape & Recent Bills Limit
+        JPanel themeCard = UiTheme.cardPanel(dark);
+        themeCard.setLayout(new BoxLayout(themeCard, BoxLayout.Y_AXIS));
+        themeCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel themeHdr = sectionHeader(s.t("තේමා වර්ණ, බොත්තම් හැඩය සහ මෑත බිල්පත්",
+                "Appearance — Theme Colors, Button Shape & Recent Bills"), dark);
+        themeHdr.setAlignmentX(Component.LEFT_ALIGNMENT);
+        themeCard.add(themeHdr);
+        themeCard.add(Box.createVerticalStrut(8));
+
+        String[][] colorPresets = {
+            {"#167A48", "Green"},
+            {"#0D6EFD", "Blue"},
+            {"#0F766E", "Teal"},
+            {"#6D28D9", "Purple"},
+            {"#C2410C", "Orange"},
+            {"#BE123C", "Crimson"},
+            {"#B45309", "Amber"},
+            {"#334155", "Slate"}
+        };
+        JTextField themeHexF = new JTextField(cfg.themeColorHex, 8);
+        UiTheme.styleField(themeHexF, dark);
+
+        JPanel swatchRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        swatchRow.setOpaque(false);
+        swatchRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        swatchRow.add(styledLabel("Theme Color:", dark));
+        for (String[] preset : colorPresets) {
+            Color c = UiTheme.parseHexColor(preset[0], UiTheme.PRIMARY);
+            boolean active = preset[0].equalsIgnoreCase(cfg.themeColorHex);
+            JButton sw = new UiTheme.RoundedButton(
+                    active ? "✓ " + preset[1] : preset[1], c, c.darker(), Color.WHITE,
+                    active ? UiTheme.text(dark) : null, -1);
+            sw.setFont(UiTheme.uiFont(Font.BOLD, 11));
+            sw.setBorder(new EmptyBorder(5, 10, 5, 10));
+            sw.addActionListener(e -> {
+                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                next.themeColorHex = preset[0];
+                store.updateSettings(next);
+                onRefreshApp.run();
+            });
+            swatchRow.add(sw);
+        }
+        JButton customColorBtn = UiTheme.secondaryButton("Custom Color...", dark);
+        customColorBtn.addActionListener(e -> {
+            Color chosen = JColorChooser.showDialog(this, "Choose Theme Color",
+                    UiTheme.parseHexColor(store.settings.themeColorHex, UiTheme.PRIMARY));
+            if (chosen != null) {
+                String hex = UiTheme.toHexColor(chosen);
+                themeHexF.setText(hex);
+                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                next.themeColorHex = hex;
+                store.updateSettings(next);
+                onRefreshApp.run();
+            }
+        });
+        swatchRow.add(customColorBtn);
+        themeCard.add(swatchRow);
+        themeCard.add(Box.createVerticalStrut(8));
+
+        JPanel shapeAndBillsGrid = new JPanel(new GridLayout(0, 2, 12, 8));
+        shapeAndBillsGrid.setOpaque(false);
+        shapeAndBillsGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        int[] shapeRadii = {2, 10, 16, 24};
+        JComboBox<String> btnShapeCb = new JComboBox<>(new String[]{
+            "Square (2px)", "Soft (10px)", "Rounded (16px)", "Pill (24px)"
+        });
+        UiTheme.styleCombo(btnShapeCb, dark);
+        int shapeIdx = 1;
+        for (int i = 0; i < shapeRadii.length; i++) {
+            if (shapeRadii[i] == cfg.buttonRadius) shapeIdx = i;
+        }
+        btnShapeCb.setSelectedIndex(shapeIdx);
+        btnShapeCb.addActionListener(e -> {
+            int chosenRadius = shapeRadii[Math.max(0, btnShapeCb.getSelectedIndex())];
+            if (chosenRadius != store.settings.buttonRadius) {
+                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                next.buttonRadius = chosenRadius;
+                store.updateSettings(next);
+                onRefreshApp.run();
+            }
+        });
+
+        int[] recentOpts = {5, 10, 20};
+        JComboBox<String> recentLimitCb = new JComboBox<>(new String[]{
+            "5 bills (Default)", "10 bills", "20 bills"
+        });
+        UiTheme.styleCombo(recentLimitCb, dark);
+        int recentIdx = 0;
+        for (int i = 0; i < recentOpts.length; i++) {
+            if (recentOpts[i] == cfg.recentBillsLimit) recentIdx = i;
+        }
+        recentLimitCb.setSelectedIndex(recentIdx);
+        recentLimitCb.addActionListener(e -> {
+            int chosenLimit = recentOpts[Math.max(0, recentLimitCb.getSelectedIndex())];
+            if (chosenLimit != store.settings.recentBillsLimit) {
+                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                next.recentBillsLimit = chosenLimit;
+                store.updateSettings(next);
+                onRefreshApp.run();
+            }
+        });
+
+        shapeAndBillsGrid.add(styledLabel("Button Shape:", dark));
+        shapeAndBillsGrid.add(btnShapeCb);
+        shapeAndBillsGrid.add(styledLabel("Recent Bills Displayed (Dashboard):", dark));
+        shapeAndBillsGrid.add(recentLimitCb);
+        themeCard.add(shapeAndBillsGrid);
+
+        content.add(themeCard);
+        content.add(Box.createVerticalStrut(12));
+
         // 2. Shop Profile & Branding (Single phone in Free Tier; Multiple phones in Full Access)
         JPanel shopCard = UiTheme.cardPanel(dark);
         shopCard.setLayout(new BorderLayout(0, 10));
@@ -331,13 +444,37 @@ public final class SettingsPanel extends JPanel {
         content.add(Box.createVerticalStrut(12));
 
         // 6. Online Backups — Google Firebase Cloud Sync (Full Access Only)
-        JCheckBox fbAutoSyncCb = new JCheckBox("Auto-Sync to Firebase after changes", cfg.firebaseAutoSyncEnabled);
+        JCheckBox fbAutoSyncCb = new JCheckBox("Auto-Sync to Firebase after issuing bills", cfg.firebaseAutoSyncEnabled);
         fbAutoSyncCb.setOpaque(false);
         fbAutoSyncCb.setFont(UiTheme.uiFont(Font.BOLD, 13));
         fbAutoSyncCb.setForeground(UiTheme.text(dark));
         fbAutoSyncCb.addActionListener(e -> {
             store.settings.firebaseAutoSyncEnabled = fbAutoSyncCb.isSelected();
             store.save();
+        });
+
+        JComboBox<String> fbIntervalCb = new JComboBox<>(new String[]{
+            "Every 1 bill", "Every 3 bills", "Every 5 bills", "Custom"
+        });
+        UiTheme.styleCombo(fbIntervalCb, dark);
+        if (cfg.firebaseSyncBillInterval == 1) fbIntervalCb.setSelectedIndex(0);
+        else if (cfg.firebaseSyncBillInterval == 3) fbIntervalCb.setSelectedIndex(1);
+        else if (cfg.firebaseSyncBillInterval == 5) fbIntervalCb.setSelectedIndex(2);
+        else fbIntervalCb.setSelectedIndex(3);
+
+        JTextField fbCustomIntervalF = new JTextField(String.valueOf(cfg.firebaseSyncBillInterval), 6);
+        UiTheme.styleField(fbCustomIntervalF, dark);
+        fbCustomIntervalF.setEnabled(fbIntervalCb.getSelectedIndex() == 3);
+        fbIntervalCb.addActionListener(e -> {
+            int idx = fbIntervalCb.getSelectedIndex();
+            boolean isCustom = (idx == 3);
+            fbCustomIntervalF.setEnabled(isCustom);
+            if (!isCustom) {
+                int val = idx == 0 ? 1 : (idx == 1 ? 3 : 5);
+                fbCustomIntervalF.setText(String.valueOf(val));
+                store.settings.firebaseSyncBillInterval = val;
+                store.save();
+            }
         });
 
         JPanel fbCard = UiTheme.accentCardPanel(dark, full ? UiTheme.ACCENT_BLUE : UiTheme.ACCENT_AMBER);
@@ -418,6 +555,27 @@ public final class SettingsPanel extends JPanel {
 
             fbAutoSyncCb.setAlignmentX(Component.LEFT_ALIGNMENT);
 
+            JPanel fbIntervalRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+            fbIntervalRow.setOpaque(false);
+            fbIntervalRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+            fbIntervalRow.add(styledLabel("Auto-Sync Interval (Bills):", dark));
+            fbIntervalRow.add(fbIntervalCb);
+            fbIntervalRow.add(styledLabel("Custom:", dark));
+            fbIntervalRow.add(fbCustomIntervalF);
+            JButton applyIntBtn = UiTheme.secondaryButton("Apply", dark);
+            applyIntBtn.addActionListener(e -> {
+                try {
+                    int parsed = Math.max(1, Math.min(1000, Integer.parseInt(fbCustomIntervalF.getText().trim())));
+                    fbCustomIntervalF.setText(String.valueOf(parsed));
+                    store.settings.firebaseSyncBillInterval = parsed;
+                    store.save();
+                    JOptionPane.showMessageDialog(this, "Firebase auto-sync set to every " + parsed + " bill(s).");
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "Enter a valid number (1 or greater).");
+                }
+            });
+            fbIntervalRow.add(applyIntBtn);
+
             JPanel fbSyncBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
             fbSyncBtns.setOpaque(false);
             fbSyncBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -448,6 +606,8 @@ public final class SettingsPanel extends JPanel {
             fbCard.add(fbAuthBtns);
             fbCard.add(Box.createVerticalStrut(8));
             fbCard.add(fbAutoSyncCb);
+            fbCard.add(Box.createVerticalStrut(4));
+            fbCard.add(fbIntervalRow);
             fbCard.add(Box.createVerticalStrut(8));
             fbCard.add(fbSyncBtns);
         }
@@ -497,7 +657,19 @@ public final class SettingsPanel extends JPanel {
                     return;
                 }
                 next.firebaseAutoSyncEnabled = fbAutoSyncCb.isSelected();
+                int intIdx = fbIntervalCb.getSelectedIndex();
+                if (intIdx == 0) next.firebaseSyncBillInterval = 1;
+                else if (intIdx == 1) next.firebaseSyncBillInterval = 3;
+                else if (intIdx == 2) next.firebaseSyncBillInterval = 5;
+                else {
+                    try {
+                        next.firebaseSyncBillInterval = Math.max(1, Math.min(1000, Integer.parseInt(fbCustomIntervalF.getText().trim())));
+                    } catch (Exception ignored) {}
+                }
             }
+            next.themeColorHex = themeHexF.getText().trim().isEmpty() ? store.settings.themeColorHex : themeHexF.getText().trim();
+            next.buttonRadius = shapeRadii[Math.max(0, btnShapeCb.getSelectedIndex())];
+            next.recentBillsLimit = recentOpts[Math.max(0, recentLimitCb.getSelectedIndex())];
             int pIdx = prTypeCb.getSelectedIndex();
             next.printerType = pIdx == 0 ? "usb" : (pIdx == 2 ? "windows" : "wifi");
             next.usbPrinterName = usbPrCb.getSelectedItem() == null ? "" : String.valueOf(usbPrCb.getSelectedItem());
