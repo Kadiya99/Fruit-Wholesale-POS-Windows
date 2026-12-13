@@ -672,26 +672,214 @@ public final class VendorsPanel extends JPanel {
     private void openSettleVendorDialog(VendorUnsettledSummary sum) {
         Strings s = store.strings();
         boolean dark = store.settings.darkMode;
+        List<SaleItem> unsettledItems = store.getUnsettledSaleItemsForVendor(sum.vendor.id);
+        double commPct = store.settings.commissionPercent;
+
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
+                s.vendorSettlement() + " — " + sum.vendor.name, Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(680, 560);
+        dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel(new BorderLayout(0, 12));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(16, 18, 14, 18));
+
+        // Top mode selector: Keep Current vs Edit Settlement
+        JPanel top = new JPanel(new BorderLayout(8, 8));
+        top.setOpaque(false);
+        JLabel hdr = new JLabel(s.vendorSettlement() + " — " + sum.vendor.displayNameWithArea());
+        hdr.setFont(UiTheme.uiFont(Font.BOLD, 16));
+        hdr.setForeground(UiTheme.text(dark));
+
+        JPanel modeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        modeRow.setOpaque(false);
+        JRadioButton keepRb = new JRadioButton(s.t("පවතින අගයන් තබන්න (Keep Current)", "Keep Current"), true);
+        JRadioButton editRb = new JRadioButton(s.t("සංස්කරණය කරන්න (Edit Stock, Price & Commission)", "Edit (Stock, Stock Price & Commission)"), false);
+        keepRb.setOpaque(false); editRb.setOpaque(false);
+        keepRb.setForeground(UiTheme.text(dark)); editRb.setForeground(UiTheme.text(dark));
+        keepRb.setFont(UiTheme.uiFont(Font.BOLD, 13)); editRb.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        ButtonGroup bg = new ButtonGroup();
+        bg.add(keepRb); bg.add(editRb);
+        modeRow.add(keepRb); modeRow.add(editRb);
+
+        top.add(hdr, BorderLayout.NORTH);
+        top.add(modeRow, BorderLayout.SOUTH);
+        root.add(top, BorderLayout.NORTH);
+
+        // Editable items table (enabled only when Edit mode is selected)
+        String[] itemCols = {"Item (Batch)", "Stock (Kg/Box)", "Stock Price (Rs.)", "Commission (Rs.)", "Line Total (Rs.)"};
+        DefaultTableModel tm = new DefaultTableModel(itemCols, 0) {
+            @Override public boolean isCellEditable(int row, int col) {
+                return editRb.isSelected() && (col == 1 || col == 2 || col == 3);
+            }
+        };
+        for (SaleItem it : unsettledItems) {
+            double qty = it.pricedByBox ? it.crates : it.weightKg;
+            tm.addRow(new Object[]{
+                Models.resolveFruitForLang(it.fruitName, store.settings.language) + " (" + it.batchCode + ")",
+                it.pricedByBox ? String.valueOf(it.crates) : String.format("%.1f", qty),
+                String.format("%.2f", it.unitPrice),
+                String.format("%.2f", it.commissionAmount),
+                UiTheme.money(it.lineTotal)
+            });
+        }
+        JTable itemTable = new JTable(tm);
+        UiTheme.styleTable(itemTable, dark, 1, 2, 3, 4);
+        itemTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        JScrollPane tableScroll = UiTheme.styledScroll(itemTable, dark);
+        tableScroll.setPreferredSize(new Dimension(620, 180));
+
+        JLabel grossVal = new JLabel("Rs. " + UiTheme.money(sum.unsettledGrossSales));
+        JLabel commVal = new JLabel("- Rs. " + UiTheme.money(sum.unsettledCommission));
+        JLabel shareVal = new JLabel("Rs. " + UiTheme.money(sum.unsettledPayable));
+        JLabel netVal = new JLabel("Rs. " + UiTheme.money(sum.unsettledPayable));
+        grossVal.setFont(UiTheme.uiFont(Font.BOLD, 13)); grossVal.setForeground(UiTheme.text(dark));
+        commVal.setFont(UiTheme.uiFont(Font.BOLD, 13)); commVal.setForeground(UiTheme.ACCENT_RED);
+        shareVal.setFont(UiTheme.uiFont(Font.BOLD, 13)); shareVal.setForeground(UiTheme.text(dark));
+        netVal.setFont(UiTheme.uiFont(Font.BOLD, 16)); netVal.setForeground(UiTheme.PRIMARY);
+
         JTextField laborF = new JTextField("0");
         JTextField transF = new JTextField("0");
         JTextField notesF = new JTextField();
-        JPanel form = new JPanel(new GridLayout(0, 2, 10, 8));
-        form.add(new JLabel("Gross Sales:")); form.add(new JLabel("Rs. " + UiTheme.money(sum.unsettledGrossSales)));
-        form.add(new JLabel("Commission:")); form.add(new JLabel("- Rs. " + UiTheme.money(sum.unsettledCommission)));
-        form.add(new JLabel("Vendor Payable:")); form.add(new JLabel("Rs. " + UiTheme.money(sum.unsettledPayable)));
-        form.add(new JLabel("Labor Deduction (Rs.):")); form.add(laborF);
-        form.add(new JLabel("Transport Deduction (Rs.):")); form.add(transF);
-        form.add(new JLabel("Notes:")); form.add(notesF);
+        UiTheme.styleField(laborF, dark);
+        UiTheme.styleField(transF, dark);
+        UiTheme.styleField(notesF, dark);
 
-        if (UiTheme.showThemedFormDialog(this, s.vendorSettlement() + " — " + sum.vendor.name,
-                form, dark, s.confirm(), s.cancel())) {
+        final boolean[] updating = {false};
+        Runnable recompute = () -> {
             double l = 0, t = 0;
-            try { l = Double.parseDouble(laborF.getText().trim()); } catch (Exception ignored) {}
-            try { t = Double.parseDouble(transF.getText().trim()); } catch (Exception ignored) {}
-            VendorSettlement st = store.settleVendor(sum.vendor, l, t, notesF.getText().trim());
+            try { l = Math.max(0, Double.parseDouble(laborF.getText().trim())); } catch (Exception ignored) {}
+            try { t = Math.max(0, Double.parseDouble(transF.getText().trim())); } catch (Exception ignored) {}
+            double effGross = sum.unsettledGrossSales;
+            double effComm = sum.unsettledCommission;
+            double effShare = sum.unsettledPayable;
+            if (editRb.isSelected() && !unsettledItems.isEmpty()) {
+                effGross = 0;
+                effComm = 0;
+                for (int r = 0; r < tm.getRowCount(); r++) {
+                    double q = 0, p = 0, c = 0;
+                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 1)).trim())); } catch (Exception ignored) {}
+                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 2)).trim())); } catch (Exception ignored) {}
+                    try { c = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 3)).trim())); } catch (Exception ignored) {}
+                    double line = DataStore.round2(q * p);
+                    effGross += line;
+                    effComm += Math.min(c, line);
+                }
+                effShare = Math.max(0, DataStore.round2(effGross - effComm));
+            }
+            double net = Math.max(0, DataStore.round2(effShare - l - t));
+            grossVal.setText("Rs. " + UiTheme.money(effGross));
+            commVal.setText("- Rs. " + UiTheme.money(effComm));
+            shareVal.setText("Rs. " + UiTheme.money(effShare));
+            netVal.setText("Rs. " + UiTheme.money(net));
+        };
+
+        tm.addTableModelListener(ev -> {
+            if (updating[0] || !editRb.isSelected()) return;
+            int row = ev.getFirstRow();
+            int col = ev.getColumn();
+            if (row >= 0 && row < tm.getRowCount() && (col == 1 || col == 2 || col == 3)) {
+                updating[0] = true;
+                try {
+                    double q = 0, p = 0;
+                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(row, 1)).trim())); } catch (Exception ignored) {}
+                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(row, 2)).trim())); } catch (Exception ignored) {}
+                    double line = DataStore.round2(q * p);
+                    if (col == 1 || col == 2) {
+                        double autoC = DataStore.round2(line * commPct / 100.0);
+                        tm.setValueAt(String.format("%.2f", autoC), row, 3);
+                    }
+                    tm.setValueAt(UiTheme.money(line), row, 4);
+                } finally {
+                    updating[0] = false;
+                }
+                recompute.run();
+            }
+        });
+
+        javax.swing.event.DocumentListener dl = new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { recompute.run(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { recompute.run(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { recompute.run(); }
+        };
+        laborF.getDocument().addDocumentListener(dl);
+        transF.getDocument().addDocumentListener(dl);
+        keepRb.addActionListener(e -> { tableScroll.setVisible(false); recompute.run(); dlg.revalidate(); });
+        editRb.addActionListener(e -> { tableScroll.setVisible(true); recompute.run(); dlg.revalidate(); });
+        tableScroll.setVisible(false);
+
+        JPanel formCard = UiTheme.cardPanel(dark);
+        formCard.setLayout(new GridLayout(0, 2, 10, 8));
+        JLabel l1 = new JLabel("Gross Sales:"); l1.setForeground(UiTheme.muted(dark));
+        JLabel l2 = new JLabel("Commission:"); l2.setForeground(UiTheme.muted(dark));
+        JLabel l3 = new JLabel("Vendor Payable:"); l3.setForeground(UiTheme.muted(dark));
+        JLabel l4 = new JLabel("Labor Deduction (Rs.):"); l4.setForeground(UiTheme.text(dark));
+        JLabel l5 = new JLabel("Transport Deduction (Rs.):"); l5.setForeground(UiTheme.text(dark));
+        JLabel l6 = new JLabel("Notes:"); l6.setForeground(UiTheme.text(dark));
+        JLabel l7 = new JLabel("Net Payable:"); l7.setFont(UiTheme.uiFont(Font.BOLD, 15)); l7.setForeground(UiTheme.text(dark));
+        formCard.add(l1); formCard.add(grossVal);
+        formCard.add(l2); formCard.add(commVal);
+        formCard.add(l3); formCard.add(shareVal);
+        formCard.add(l4); formCard.add(laborF);
+        formCard.add(l5); formCard.add(transF);
+        formCard.add(l6); formCard.add(notesF);
+        formCard.add(l7); formCard.add(netVal);
+
+        JPanel center = new JPanel(new BorderLayout(0, 10));
+        center.setOpaque(false);
+        center.add(tableScroll, BorderLayout.NORTH);
+        center.add(formCard, BorderLayout.CENTER);
+        root.add(center, BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        foot.setOpaque(false);
+        JButton cancelBtn = UiTheme.secondaryButton(s.cancel(), dark);
+        cancelBtn.addActionListener(e -> dlg.dispose());
+        JButton confirmBtn = UiTheme.primaryButton(s.confirm());
+        confirmBtn.addActionListener(e -> {
+            if (itemTable.isEditing()) itemTable.getCellEditor().stopCellEditing();
+            double l = 0, t = 0;
+            try { l = Math.max(0, Double.parseDouble(laborF.getText().trim())); } catch (Exception ignored) {}
+            try { t = Math.max(0, Double.parseDouble(transF.getText().trim())); } catch (Exception ignored) {}
+            List<SaleItem> editedList = null;
+            if (editRb.isSelected() && !unsettledItems.isEmpty()) {
+                editedList = new ArrayList<>();
+                for (int r = 0; r < unsettledItems.size(); r++) {
+                    SaleItem orig = unsettledItems.get(r);
+                    double q = 0, p = 0, c = 0;
+                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 1)).trim())); } catch (Exception ignored) {}
+                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 2)).trim())); } catch (Exception ignored) {}
+                    try { c = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 3)).trim())); } catch (Exception ignored) {}
+                    double line = DataStore.round2(q * p);
+                    double effC = DataStore.round2(Math.min(c, line));
+                    SaleItem ed = new SaleItem();
+                    ed.id = orig.id;
+                    ed.saleId = orig.saleId;
+                    ed.batchId = orig.batchId;
+                    ed.batchCode = orig.batchCode;
+                    ed.vendorId = orig.vendorId;
+                    ed.vendorName = orig.vendorName;
+                    ed.fruitName = orig.fruitName;
+                    ed.pricedByBox = orig.pricedByBox;
+                    ed.weightKg = orig.pricedByBox ? orig.weightKg : q;
+                    ed.crates = orig.pricedByBox ? (int) Math.round(q) : orig.crates;
+                    ed.unitPrice = p;
+                    ed.lineTotal = line;
+                    ed.commissionAmount = effC;
+                    ed.vendorAmount = DataStore.round2(Math.max(0, line - effC));
+                    editedList.add(ed);
+                }
+            }
+            VendorSettlement st = store.settleVendor(sum.vendor, l, t, notesF.getText().trim(), editedList);
+            dlg.dispose();
             ReceiptPrinter.showPreviewDialog(this, store,
                     ReceiptPrinter.renderSettlementReceipt(st, store.settings, s), st.settlementNo);
-        }
+        });
+        foot.add(cancelBtn);
+        foot.add(confirmBtn);
+        root.add(foot, BorderLayout.SOUTH);
+
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
     }
 
     private void openFruitCatalogDialog() {

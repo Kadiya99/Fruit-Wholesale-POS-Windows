@@ -57,39 +57,64 @@ public final class DashboardPanel extends JPanel {
         top.setOpaque(false);
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
 
-        // 4 Elevated KPI Cards with colored accent stripes & live subtext
+        // 4 Elevated KPI Cards (clickable to view Brief History)
         JPanel kpiGrid = new JPanel(new GridLayout(1, 4, 14, 14));
         kpiGrid.setOpaque(false);
         kpiGrid.add(kpiCard(s.todaySales(), s.currency() + " " + UiTheme.money(today.totalSales),
-                today.invoiceCount + " " + s.t("බිල්පත් අද", "bills today"), UiTheme.PRIMARY, dark));
+                today.invoiceCount + " " + s.t("බිල්පත් අද • ක්ලික් කරන්න", "bills today • Click for history"),
+                UiTheme.PRIMARY, dark, () -> showKpiHistory("sales")));
         kpiGrid.add(kpiCard(s.todayCommission(), s.currency() + " " + UiTheme.money(today.totalCommission),
-                String.format("%.1f%% rate", store.settings.commissionPercent), UiTheme.ACCENT_TEAL, dark));
+                String.format("%.1f%% rate • Click for history", store.settings.commissionPercent),
+                UiTheme.ACCENT_TEAL, dark, () -> showKpiHistory("commission")));
         kpiGrid.add(kpiCard(s.cashInHand(), s.currency() + " " + UiTheme.money(today.totalCashInHand()),
-                store.getAvailableBatches().size() + " " + s.t("සක්‍රීය තොග", "active stocks"), UiTheme.ACCENT_BLUE, dark));
+                store.getAvailableBatches().size() + " " + s.t("සක්‍රීය තොග • ක්ලික් කරන්න", "active stocks • Click for history"),
+                UiTheme.ACCENT_BLUE, dark, () -> showKpiHistory("cash")));
         kpiGrid.add(kpiCard(s.totalOutstanding(), s.currency() + " " + UiTheme.money(store.getTotalCustomerOutstanding()),
-                debtorCount + " " + s.t("ණය ගැනුම්කරුවන්", "credit customers"), UiTheme.ACCENT_AMBER, dark));
+                debtorCount + " " + s.t("ණය ගැනුම්කරුවන් • ක්ලික් කරන්න", "credit customers • Click for history"),
+                UiTheme.ACCENT_AMBER, dark, () -> showKpiHistory("outstanding")));
         top.add(kpiGrid);
         top.add(Box.createVerticalStrut(14));
 
-        // Quick Actions Bar
+        // Quick Actions Bar (customizable in Settings)
         JPanel actionsCard = UiTheme.cardPanel(dark);
         actionsCard.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 4));
-        JButton newBill = UiTheme.primaryButton("+ " + s.newSale() + " (F2)");
-        newBill.addActionListener(e -> onNavigateTab.accept(1));
-        JButton stockIn = UiTheme.secondaryButton("+ " + s.stockIn() + " (" + store.getAvailableBatches().size() + ")", dark);
-        stockIn.addActionListener(e -> onNavigateTab.accept(2));
-        JButton settle = UiTheme.secondaryButton(s.settleCredit(), dark);
-        settle.addActionListener(e -> onNavigateTab.accept(3));
-        JButton retBtn = UiTheme.secondaryButton(s.returnItem(), dark);
-        retBtn.addActionListener(e -> new ReturnsDialog(SwingUtilities.getWindowAncestor(this), store, null).setVisible(true));
-        JButton repBtn = UiTheme.secondaryButton((store.isFreeTier() ? "[Pro] " : "") + s.navReports(), dark);
-        repBtn.addActionListener(e -> onNavigateTab.accept(4));
-
-        actionsCard.add(newBill);
-        actionsCard.add(stockIn);
-        actionsCard.add(settle);
-        actionsCard.add(retBtn);
-        actionsCard.add(repBtn);
+        List<String> qa = store.settings.quickActions;
+        if (qa.contains("new_sale")) {
+            JButton newBill = UiTheme.primaryButton("+ " + s.newSale() + " (F2)");
+            newBill.addActionListener(e -> onNavigateTab.accept(1));
+            actionsCard.add(newBill);
+        }
+        if (qa.contains("stock_in")) {
+            JButton stockIn = UiTheme.secondaryButton("+ " + s.stockIn() + " (" + store.getAvailableBatches().size() + ")", dark);
+            stockIn.addActionListener(e -> onNavigateTab.accept(2));
+            actionsCard.add(stockIn);
+        }
+        if (qa.contains("settle_credit")) {
+            JButton settle = UiTheme.secondaryButton(s.settleCredit(), dark);
+            settle.addActionListener(e -> onNavigateTab.accept(3));
+            actionsCard.add(settle);
+        }
+        if (qa.contains("vendor_settlement")) {
+            JButton vSettle = UiTheme.secondaryButton((store.isFreeTier() ? "[Pro] " : "") + s.vendorSettlement(), dark);
+            vSettle.addActionListener(e -> {
+                if (store.isFreeTier()) {
+                    UiTheme.showFullAccessRequired(this, store, s.vendorSettlement(), this::rebuild);
+                    return;
+                }
+                onNavigateTab.accept(2);
+            });
+            actionsCard.add(vSettle);
+        }
+        if (qa.contains("return_item")) {
+            JButton retBtn = UiTheme.secondaryButton(s.returnItem(), dark);
+            retBtn.addActionListener(e -> new ReturnsDialog(SwingUtilities.getWindowAncestor(this), store, null).setVisible(true));
+            actionsCard.add(retBtn);
+        }
+        if (qa.contains("reports")) {
+            JButton repBtn = UiTheme.secondaryButton((store.isFreeTier() ? "[Pro] " : "") + s.navReports(), dark);
+            repBtn.addActionListener(e -> onNavigateTab.accept(4));
+            actionsCard.add(repBtn);
+        }
         top.add(actionsCard);
 
         add(top, BorderLayout.NORTH);
@@ -239,9 +264,88 @@ public final class DashboardPanel extends JPanel {
         repaint();
     }
 
-    private JPanel kpiCard(String label, String value, String sub, Color accent, boolean dark) {
+    private void showKpiHistory(String metricKey) {
+        boolean dark = store.settings.darkMode;
+        Strings s = store.strings();
+        LocalDate todayDate = LocalDate.now();
+        DailyReportSummary d = store.getDailySummary(todayDate);
+        DateTimeFormatter timeOnly = DateTimeFormatter.ofPattern("HH:mm");
+
+        String title;
+        List<String> lines = new ArrayList<>();
+        if ("sales".equals(metricKey)) {
+            title = s.todaySales();
+            for (Sale sl : store.getSalesForDate(todayDate)) {
+                lines.add(sl.invoiceNo + " [" + timeOnly.format(Models.parseIso(sl.createdAt)) + "] "
+                        + displayBillCustomer(sl, s) + " (" + sl.paymentMode.toUpperCase() + ") = Rs. "
+                        + UiTheme.money(sl.totalAmount));
+            }
+            lines.add("Total: Rs. " + UiTheme.money(d.totalSales) + " (" + d.invoiceCount + " invoices)");
+        } else if ("commission".equals(metricKey)) {
+            title = s.todayCommission();
+            for (Map<String, Object> r : store.getCommissionBreakdownForDate(todayDate)) {
+                String fruit = Models.resolveFruitForLang(String.valueOf(r.get("fruit_name")), store.settings.language);
+                String batch = String.valueOf(r.get("batch_code"));
+                double comm = ((Number) r.get("commission_total")).doubleValue();
+                lines.add(fruit + " (" + batch + "): Rs. " + UiTheme.money(comm));
+            }
+            lines.add("Total Commission: Rs. " + UiTheme.money(d.totalCommission));
+        } else if ("cash".equals(metricKey)) {
+            title = s.cashInHand();
+            lines.add("Cash Sales: + Rs. " + UiTheme.money(d.cashSales));
+            lines.add("Partial Cash: + Rs. " + UiTheme.money(d.partialCashCollected));
+            lines.add("Credit Collected: + Rs. " + UiTheme.money(d.creditPaymentsCollected));
+            lines.add("Cash Refunds: - Rs. " + UiTheme.money(d.cashRefunds));
+            lines.add("Other Payments: - Rs. " + UiTheme.money(d.laborPaymentsTotal));
+            lines.add("Cash in Hand: Rs. " + UiTheme.money(d.totalCashInHand()));
+        } else {
+            title = s.totalOutstanding();
+            List<Customer> debtors = new ArrayList<>();
+            for (Customer c : store.customers) if (c.outstandingBalance > 0.001) debtors.add(c);
+            debtors.sort((a, b) -> Double.compare(b.outstandingBalance, a.outstandingBalance));
+            for (Customer c : debtors) {
+                lines.add(c.displayLabel() + (c.phone.isEmpty() ? "" : " (" + c.phone + ")")
+                        + ": Rs. " + UiTheme.money(c.outstandingBalance));
+            }
+            lines.add("Total Outstanding: Rs. " + UiTheme.money(store.getTotalCustomerOutstanding())
+                    + " (" + debtors.size() + " customers)");
+        }
+
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
+                title + " — " + s.briefHistory(), Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(580, 420);
+        dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel(new BorderLayout(8, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        JTextArea area = new JTextArea(String.join("\n", lines));
+        area.setEditable(false);
+        area.setFont(UiTheme.uiFont(Font.PLAIN, 13));
+        area.setBackground(UiTheme.card(dark));
+        area.setForeground(UiTheme.text(dark));
+        area.setBorder(new EmptyBorder(10, 12, 10, 12));
+        root.add(UiTheme.styledScroll(area, dark), BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        foot.setOpaque(false);
+        JButton printB = UiTheme.primaryButton(s.printReport());
+        printB.addActionListener(e -> ReceiptPrinter.showPreviewDialog(dlg, store,
+                ReceiptPrinter.renderReportReceipt(title, todayDate.toString(), lines, store.settings),
+                title.replace(" ", "_")));
+        JButton closeB = UiTheme.secondaryButton(s.close(), dark);
+        closeB.addActionListener(e -> dlg.dispose());
+        foot.add(printB);
+        foot.add(closeB);
+        root.add(foot, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
+    }
+
+    private JPanel kpiCard(String label, String value, String sub, Color accent, boolean dark, Runnable onClick) {
         JPanel p = UiTheme.accentCardPanel(dark, accent);
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         JLabel l = new JLabel(label);
         l.setFont(UiTheme.uiFont(Font.BOLD, 12));
         l.setForeground(UiTheme.muted(dark));
@@ -259,6 +363,11 @@ public final class DashboardPanel extends JPanel {
         p.add(v);
         p.add(Box.createVerticalStrut(4));
         p.add(subLbl);
+        p.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (onClick != null) onClick.run();
+            }
+        });
         return p;
     }
 }

@@ -1,4 +1,4 @@
-name: Build Windows Desktop JAR
+name: Build Windows Desktop EXE & JAR
 
 on:
   push:
@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-jar:
-    runs-on: ubuntu-latest
+  build-windows:
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
@@ -20,25 +20,62 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Compile Java 17 bytecode
+      - name: Compile Java 17 bytecode & bundle logo
+        shell: pwsh
         run: |
-          mkdir -p build/classes dist
-          javac --release 17 -encoding UTF-8 -d build/classes src/com/fruitpos/desktop/*.java
+          New-Item -ItemType Directory -Force -Path build\classes, dist, build\jpackage-in | Out-Null
+          $files = Get-ChildItem -Path src -Filter "*.java" -Recurse | Select-Object -ExpandProperty FullName
+          javac --release 17 -encoding UTF-8 -d build\classes $files
+          if (Test-Path src\com\fruitpos\desktop\app_logo.png) {
+            Copy-Item -Force src\com\fruitpos\desktop\app_logo.png build\classes\com\fruitpos\desktop\app_logo.png
+          }
 
       - name: Run automated tests
+        shell: pwsh
         run: |
-          java -Djava.awt.headless=true -cp build/classes com.fruitpos.desktop.PosDesktopTest
+          java "-Djava.awt.headless=true" -cp build\classes com.fruitpos.desktop.PosDesktopTest
 
-      - name: Package executable JAR and Windows launcher
+      - name: Package JAR, Portable EXE & Windows Installer EXE
+        shell: pwsh
         run: |
-          jar cfe dist/FruitWholesalePOS-v1.1.4_patch_01.jar com.fruitpos.desktop.MainFrame -C build/classes .
-          printf '@echo off\r\nstart "" javaw -jar "%%~dp0FruitWholesalePOS-v1.1.4_patch_01.jar"\r\n' > dist/Run-POS.bat
+          $jarName = "FruitWholesalePOS-v1.1.4_patch_02.jar"
+          jar cfe "dist\$jarName" com.fruitpos.desktop.MainFrame -C build\classes .
+          Copy-Item -Force "dist\$jarName" build\jpackage-in\
 
-      - name: Upload Windows JAR artifact
+          # Portable native Windows .exe bundle (no Java install required)
+          jpackage --type app-image `
+            --name "FruitWholesalePOS" `
+            --app-version "1.1.4" `
+            --vendor "Fruit Wholesale POS" `
+            --input build\jpackage-in `
+            --main-jar $jarName `
+            --main-class "com.fruitpos.desktop.MainFrame" `
+            --icon assets\app_logo.ico `
+            --java-options "-Dfile.encoding=UTF-8" `
+            --dest dist
+          Compress-Archive -Path dist\FruitWholesalePOS\* -DestinationPath dist\FruitWholesalePOS-v1.1.4_patch_02-Windows-Portable-EXE.zip -Force
+
+          # Native Windows .exe setup installer (WiX is pre-installed on windows-latest)
+          jpackage --type exe `
+            --name "FruitWholesalePOS" `
+            --app-version "1.1.4" `
+            --vendor "Fruit Wholesale POS" `
+            --input build\jpackage-in `
+            --main-jar $jarName `
+            --main-class "com.fruitpos.desktop.MainFrame" `
+            --icon assets\app_logo.ico `
+            --java-options "-Dfile.encoding=UTF-8" `
+            --win-dir-chooser `
+            --win-menu `
+            --win-shortcut `
+            --dest dist
+
+      - name: Upload Windows EXE & JAR artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: fruit-wholesale-pos-windows-jar
+          name: fruit-wholesale-pos-windows-exe
           path: |
-            dist/FruitWholesalePOS-v1.1.4_patch_01.jar
-            dist/Run-POS.bat
+            dist/FruitWholesalePOS-1.1.4.exe
+            dist/FruitWholesalePOS-v1.1.4_patch_02-Windows-Portable-EXE.zip
+            dist/FruitWholesalePOS-v1.1.4_patch_02.jar
           if-no-files-found: error

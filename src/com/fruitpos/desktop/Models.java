@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.1.4_patch_01";
+    public static final String APP_VERSION = "1.1.4_patch_02";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -619,6 +619,8 @@ public final class Models {
         public boolean crossDeviceSyncEnabled = false;
         public boolean isMainDevice = true;
         public String lastCrossDeviceSyncAt = "";
+        public List<String> quickActions = new ArrayList<>(Arrays.asList(
+                "new_sale", "stock_in", "settle_credit", "vendor_settlement", "return_item", "reports"));
         public int autoRefreshSeconds = 0;
         public String signedInPhone = "";
         public boolean phoneSignInCompleted = false;
@@ -680,6 +682,7 @@ public final class Models {
             m.put("cross_device_sync_enabled", crossDeviceSyncEnabled);
             m.put("is_main_device", isMainDevice);
             m.put("last_cross_device_sync_at", lastCrossDeviceSyncAt);
+            m.put("quick_actions", new ArrayList<>(quickActions));
             m.put("auto_refresh_seconds", autoRefreshSeconds);
             m.put("signed_in_phone", signedInPhone);
             m.put("phone_sign_in_completed", phoneSignInCompleted);
@@ -738,6 +741,14 @@ public final class Models {
             s.crossDeviceSyncEnabled = MiniJson.bool(m, "cross_device_sync_enabled", false);
             s.isMainDevice = MiniJson.bool(m, "is_main_device", true);
             s.lastCrossDeviceSyncAt = MiniJson.str(m, "last_cross_device_sync_at", "");
+            Object rawQa = m.get("quick_actions");
+            if (rawQa instanceof Collection<?>) {
+                s.quickActions = new ArrayList<>();
+                for (Object o : (Collection<?>) rawQa) {
+                    String q = String.valueOf(o).trim();
+                    if (!q.isEmpty()) s.quickActions.add(q);
+                }
+            }
             s.autoRefreshSeconds = MiniJson.numInt(m, "auto_refresh_seconds", 0);
             s.signedInPhone = MiniJson.str(m, "signed_in_phone", "");
             s.phoneSignInCompleted = MiniJson.bool(m, "phone_sign_in_completed", false);

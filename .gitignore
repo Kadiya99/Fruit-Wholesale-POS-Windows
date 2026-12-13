@@ -3,6 +3,7 @@ build/
 dist/
 *.class
 *.jar
+*.exe
 
 # IDE & OS files
 .idea/

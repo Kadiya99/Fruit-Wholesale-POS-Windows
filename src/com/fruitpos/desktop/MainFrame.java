@@ -54,6 +54,11 @@ public final class MainFrame extends JFrame {
         setMinimumSize(new Dimension(1024, 660));
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
+        try (java.io.InputStream is = MainFrame.class.getResourceAsStream("app_logo.png")) {
+            if (is != null) {
+                setIconImage(ImageIO.read(is));
+            }
+        } catch (Exception ignored) {}
 
         dashboardPanel = new DashboardPanel(store, this::navigateTo);
         posPanel = new PosBillingPanel(store);
@@ -236,6 +241,10 @@ public final class MainFrame extends JFrame {
 
         themeBtn = (UiTheme.RoundedButton) UiTheme.secondaryButton("Night");
         themeBtn.addActionListener(e -> {
+            if (!store.isFullAccess()) {
+                UiTheme.showFullAccessRequired(this, store, "Themes (Dark / AMOLED / Custom Colors)", this::refreshAll);
+                return;
+            }
             if (!store.settings.darkMode) {
                 store.settings.darkMode = true;
                 store.settings.amoledMode = false;
@@ -344,9 +353,11 @@ public final class MainFrame extends JFrame {
         }
         sidebar.repaint();
         logsBtn.setText(s.navLogs());
-        themeBtn.setText(!dark
-                ? s.t("රාත්‍රී (Dark)", "Dark Mode")
-                : (!store.settings.amoledMode ? "AMOLED" : s.t("දිවා (Day)", "Day Mode")));
+        themeBtn.setText(!store.isFullAccess()
+                ? "[Pro] Theme"
+                : (!dark
+                        ? s.t("රාත්‍රී (Dark)", "Dark Mode")
+                        : (!store.settings.amoledMode ? "AMOLED" : s.t("දිවා (Day)", "Day Mode"))));
         langBtn.setText("si".equals(store.settings.language) ? "EN" : "සිංහල");
         lockBtn.setVisible(store.isFullAccess() && store.settings.appLockEnabled);
     }
@@ -359,18 +370,32 @@ public final class MainFrame extends JFrame {
                 ? "★ " + s.fullAccess() + " (" + store.license.daysRemaining + "d left)"
                 : "● " + s.freeTier() + " — Click to Upgrade");
 
-        // Update optional shop logo thumbnail in sidebar
+        // Update shop logo thumbnail in sidebar (custom logo or bundled app_logo.png)
         logoLabel.setIcon(null);
         logoLabel.setText("● FRUIT POS");
         logoLabel.setFont(UiTheme.uiFont(Font.BOLD, 12));
         logoLabel.setForeground(new Color(0x86, 0xEF, 0xAC));
+        boolean loadedCustom = false;
         if (store.settings.companyLogoPath != null && !store.settings.companyLogoPath.trim().isEmpty()) {
             try {
                 File f = new File(store.settings.companyLogoPath);
                 if (f.exists()) {
                     BufferedImage raw = ImageIO.read(f);
                     if (raw != null) {
-                        Image scaled = raw.getScaledInstance(46, 46, Image.SCALE_SMOOTH);
+                        Image scaled = raw.getScaledInstance(48, 48, Image.SCALE_SMOOTH);
+                        logoLabel.setIcon(new ImageIcon(scaled));
+                        logoLabel.setText("");
+                        loadedCustom = true;
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        if (!loadedCustom) {
+            try (java.io.InputStream is = MainFrame.class.getResourceAsStream("app_logo.png")) {
+                if (is != null) {
+                    BufferedImage raw = ImageIO.read(is);
+                    if (raw != null) {
+                        Image scaled = raw.getScaledInstance(48, 48, Image.SCALE_SMOOTH);
                         logoLabel.setIcon(new ImageIcon(scaled));
                         logoLabel.setText("");
                     }

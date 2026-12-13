@@ -38,23 +38,60 @@ public final class ReceiptPrinter {
     public static final class Line {
         final String left;
         final String right;
+        final String[] cols; // 4-column tabular row matching Android ReceiptRenderer
         final boolean bold;
+        final boolean italic;
+        final boolean underline;
         final boolean center;
         final boolean divider;
+        final boolean doubleDivider;
         final int fontSize;
 
         static Line text(String t, int size, boolean bold, boolean center) {
-            return new Line(t, null, bold, center, false, size);
+            return new Line(t, null, null, bold, false, false, center, false, false, size);
+        }
+        static Line styledText(String t, int size, boolean bold, boolean italic, boolean underline, boolean center) {
+            return new Line(t, null, null, bold, italic, underline, center, false, false, size);
         }
         static Line kv(String k, String v, int size, boolean bold) {
-            return new Line(k, v, bold, false, false, size);
+            return new Line(k, v, null, bold, false, false, false, false, false, size);
         }
-        static Line hr() { return new Line(null, null, false, false, true, 12); }
+        static Line row4(String c1, String c2, String c3, String c4, int size, boolean bold) {
+            return new Line(null, null, new String[]{c1, c2, c3, c4}, bold, false, false, false, false, false, size);
+        }
+        static Line hr() { return new Line(null, null, null, false, false, false, false, true, false, 12); }
+        static Line hrDouble() { return new Line(null, null, null, false, false, false, false, true, true, 12); }
 
-        Line(String l, String r, boolean bold, boolean center, boolean divider, int size) {
-            this.left = l; this.right = r; this.bold = bold; this.center = center;
-            this.divider = divider; this.fontSize = size;
+        Line(String l, String r, String[] cols, boolean bold, boolean italic, boolean underline,
+             boolean center, boolean divider, boolean doubleDivider, int size) {
+            this.left = l; this.right = r; this.cols = cols;
+            this.bold = bold; this.italic = italic; this.underline = underline;
+            this.center = center; this.divider = divider; this.doubleDivider = doubleDivider;
+            this.fontSize = size;
         }
+    }
+
+    private static String formatItemQty(double weightKg, int crates, boolean pricedByBox) {
+        if (pricedByBox || (weightKg <= 0.001 && crates > 0)) {
+            return crates + "Bx";
+        }
+        return String.format("%.1fKg", weightKg);
+    }
+
+    private static String formatItemNameWithBatch(String rawFruitName, String batchCode, String lang,
+                                                  int crates, double weightKg, boolean pricedByBox) {
+        String fruit = Models.resolveFruitForLang(rawFruitName, lang);
+        if (crates > 0 && weightKg > 0.001) {
+            String extra = pricedByBox ? String.format("%.1fKg", weightKg) : (crates + "Bx");
+            return fruit + " (" + extra + ", " + batchCode + ")";
+        }
+        return fruit + " (" + batchCode + ")";
+    }
+
+    private static String paymentModeLabel(String mode, Strings s) {
+        if ("credit".equalsIgnoreCase(mode)) return s.t("ණයට (Credit)", "Credit");
+        if ("partial".equalsIgnoreCase(mode)) return s.t("කොටසක් ගෙවීම (Partial)", "Partial Payment");
+        return s.t("අත්පිට මුදලට (Cash)", "On Cash");
     }
 
     private static boolean isWalkInCustomer(Integer customerId, String customerName) {
@@ -66,146 +103,211 @@ public final class ReceiptPrinter {
                 || "සාමාන්‍ය ගැනුම්කරු".equals(norm);
     }
 
+    /** Matches Android POS ReceiptRenderer layout (double dividers, 4-column table, bold totals, styled footer). */
     public static BufferedImage renderSaleReceipt(Sale sale, ShopSettings settings, Strings s) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
+        boolean wide = width > 400;
+        int bodySize = wide ? 18 : 14;
+        int tableSize = wide ? 17 : 13;
         List<Line> lines = new ArrayList<>();
-        addHeader(lines, settings, width);
-        lines.add(Line.hr());
-        lines.add(Line.kv(s.t("බිල් අංකය", "Bill No"), sale.invoiceNo, 18, true));
-        lines.add(Line.kv(DATE_FMT.format(Models.parseIso(sale.createdAt)),
-                TIME_FMT.format(Models.parseIso(sale.createdAt)), 16, false));
+        addHeader(lines, settings, s, width);
+
+        lines.add(Line.hrDouble());
+        lines.add(Line.kv(s.t("බිල් අංකය", "Bill No"), sale.invoiceNo, bodySize, false));
+        lines.add(Line.kv(
+                s.t("දිනය", "Date") + ": " + DATE_FMT.format(Models.parseIso(sale.createdAt)),
+                s.t("වේලාව", "Time") + ": " + TIME_FMT.format(Models.parseIso(sale.createdAt)),
+                bodySize, false));
         if (!isWalkInCustomer(sale.customerId, sale.customerName)) {
-            lines.add(Line.text(sale.customerName, 20, true, true));
+            lines.add(Line.text(sale.customerName, wide ? 24 : 18, true, true));
         }
         lines.add(Line.hr());
 
+        lines.add(Line.row4(
+                s.t("අයිතමය", "Item"),
+                s.t("ප්‍රමාණය", "Qty"),
+                s.t("මිල", "Price"),
+                s.t("එකතුව", "Total"),
+                tableSize, true));
+        lines.add(Line.hr());
+
         for (SaleItem it : sale.items) {
-            String fruit = Models.resolveFruitForLang(it.fruitName, settings.language);
-            String qty = it.pricedByBox ? (it.crates + "Bx") : (String.format("%.1fKg", it.weightKg));
-            lines.add(Line.text(fruit + " (" + it.batchCode + ")", 16, true, false));
-            lines.add(Line.kv("  " + qty + " x Rs." + String.format("%.0f", it.unitPrice),
-                    "Rs. " + UiTheme.money(it.lineTotal), 16, false));
+            lines.add(Line.row4(
+                    formatItemNameWithBatch(it.fruitName, it.batchCode, settings.language,
+                            it.crates, it.weightKg, it.pricedByBox),
+                    formatItemQty(it.weightKg, it.crates, it.pricedByBox),
+                    String.format("%.0f", it.unitPrice),
+                    UiTheme.money(it.lineTotal),
+                    tableSize, false));
         }
+
         lines.add(Line.hr());
         if (sale.totalBoxes() > 0) {
-            lines.add(Line.kv(s.t("පෙට්ටි ගණන", "Boxes"), String.valueOf(sale.totalBoxes()), 16, false));
+            lines.add(Line.kv(s.t("මිලදී ගත් පෙට්ටි ගණන", "Boxes Purchased"),
+                    String.valueOf(sale.totalBoxes()), bodySize, false));
         }
         if (sale.laborCharge > 0 || sale.transportCharge > 0 || sale.discount > 0) {
-            lines.add(Line.kv(s.t("අයිතම එකතුව", "Items Subtotal"), "Rs. " + UiTheme.money(sale.itemsSubtotal()), 16, false));
+            lines.add(Line.kv(s.t("අයිතම එකතුව", "Items Subtotal"),
+                    "Rs. " + UiTheme.money(sale.itemsSubtotal()), bodySize, false));
             if (sale.laborCharge > 0)
-                lines.add(Line.kv(s.laborFee(), "+ Rs. " + UiTheme.money(sale.laborCharge), 16, false));
+                lines.add(Line.kv(s.laborFee(), "+ Rs. " + UiTheme.money(sale.laborCharge), bodySize, false));
             if (sale.transportCharge > 0)
-                lines.add(Line.kv(s.transportFee(), "+ Rs. " + UiTheme.money(sale.transportCharge), 16, false));
+                lines.add(Line.kv(s.transportFee(), "+ Rs. " + UiTheme.money(sale.transportCharge), bodySize, false));
             if (sale.discount > 0)
-                lines.add(Line.kv(s.discount(), "- Rs. " + UiTheme.money(sale.discount), 16, false));
+                lines.add(Line.kv(s.discount(), "- Rs. " + UiTheme.money(sale.discount), bodySize, false));
         }
-        lines.add(Line.kv(s.t("මුළු එකතුව", "Grand Total"), "Rs. " + UiTheme.money(sale.totalAmount), 22, true));
-        lines.add(Line.kv(s.t("ගෙවූ මුදල", "Paid"), "Rs. " + UiTheme.money(sale.effectivePaidAmount()), 17, false));
+        lines.add(Line.kv(s.t("මුළු එකතුව (Total)", "Grand Total"),
+                "Rs. " + UiTheme.money(sale.totalAmount), wide ? 24 : 19, true));
+        lines.add(Line.kv(s.t("ගෙවූ මුදල (Paid)", "Paid Amount"),
+                "Rs. " + UiTheme.money(sale.effectivePaidAmount()), bodySize, false));
         if (sale.remainingBalance() > 0.001) {
-            lines.add(Line.kv(s.t("ඉතිරි ණය", "Balance Due"), "Rs. " + UiTheme.money(sale.remainingBalance()), 18, true));
+            lines.add(Line.kv(s.t("ඉතිරි ණය (Balance)", "Balance Due"),
+                    "Rs. " + UiTheme.money(sale.remainingBalance()), bodySize, true));
         }
-        lines.add(Line.kv(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"), sale.paymentMode.toUpperCase(), 16, false));
+        lines.add(Line.kv(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"),
+                paymentModeLabel(sale.paymentMode, s), bodySize, false));
         lines.add(Line.hr());
-        addFooter(lines, settings);
+        addFooter(lines, settings, width);
+        lines.add(Line.hrDouble());
         return composeBitmap(width, settings, lines);
     }
 
     public static BufferedImage renderLaborReceipt(LaborPayment lp, ShopSettings settings, Strings s) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
+        boolean wide = width > 400;
         List<Line> lines = new ArrayList<>();
-        addHeader(lines, settings, width);
-        lines.add(Line.hr());
-        lines.add(Line.text(s.laborPayment(), 20, true, true));
-        lines.add(Line.kv("Voucher", lp.voucherNo, 17, true));
+        addHeader(lines, settings, s, width);
+        lines.add(Line.hrDouble());
+        lines.add(Line.text(s.laborPayment(), wide ? 22 : 18, true, true));
+        lines.add(Line.kv("Voucher", lp.voucherNo, wide ? 18 : 14, true));
         lines.add(Line.kv(DATE_FMT.format(Models.parseIso(lp.paidAt)),
-                TIME_FMT.format(Models.parseIso(lp.paidAt)), 16, false));
-        lines.add(Line.text(lp.workerName, 20, true, true));
+                TIME_FMT.format(Models.parseIso(lp.paidAt)), wide ? 17 : 13, false));
+        lines.add(Line.text(lp.workerName, wide ? 22 : 17, true, true));
         lines.add(Line.hr());
-        lines.add(Line.kv(s.t("මුදල", "Amount"), "Rs. " + UiTheme.money(lp.amount), 22, true));
-        if (!lp.notes.isEmpty()) lines.add(Line.text("Notes: " + lp.notes, 16, false, false));
+        lines.add(Line.kv(s.t("මුදල", "Amount"), "Rs. " + UiTheme.money(lp.amount), wide ? 24 : 19, true));
+        if (!lp.notes.isEmpty()) lines.add(Line.text("Notes: " + lp.notes, wide ? 17 : 13, false, false));
         lines.add(Line.hr());
-        addFooter(lines, settings);
+        addFooter(lines, settings, width);
+        lines.add(Line.hrDouble());
         return composeBitmap(width, settings, lines);
     }
 
     public static BufferedImage renderCreditPaymentReceipt(CreditPayment cp, ShopSettings settings, Strings s) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
+        boolean wide = width > 400;
         List<Line> lines = new ArrayList<>();
-        addHeader(lines, settings, width);
+        addHeader(lines, settings, s, width);
+        lines.add(Line.hrDouble());
+        lines.add(Line.text(s.t("ණය ගෙවීමේ රිසිට්පත", "CREDIT PAYMENT RECEIPT"), wide ? 22 : 17, true, true));
+        lines.add(Line.kv("Receipt", cp.receiptNo, wide ? 18 : 14, true));
+        lines.add(Line.text(cp.customerName, wide ? 22 : 17, true, true));
         lines.add(Line.hr());
-        lines.add(Line.text(s.t("ණය ගෙවීමේ රිසිට්පත", "CREDIT PAYMENT RECEIPT"), 20, true, true));
-        lines.add(Line.kv("Receipt", cp.receiptNo, 17, true));
-        lines.add(Line.text(cp.customerName, 19, true, true));
+        lines.add(Line.kv(s.t("පෙර ණය ඉතිරිය", "Previous Balance"), "Rs. " + UiTheme.money(cp.previousBalance), wide ? 18 : 14, false));
+        lines.add(Line.kv(s.t("ගෙවූ මුදල", "Paid Amount"), "Rs. " + UiTheme.money(cp.amount), wide ? 22 : 18, true));
+        lines.add(Line.kv(s.t("නව ණය ඉතිරිය", "Remaining Balance"), "Rs. " + UiTheme.money(cp.remainingBalance), wide ? 19 : 15, true));
         lines.add(Line.hr());
-        lines.add(Line.kv(s.t("පෙර ණය", "Prev Balance"), "Rs. " + UiTheme.money(cp.previousBalance), 17, false));
-        lines.add(Line.kv(s.t("ගෙවූ මුදල", "Paid Amount"), "Rs. " + UiTheme.money(cp.amount), 20, true));
-        lines.add(Line.kv(s.t("ඉතිරි ණය", "Remaining"), "Rs. " + UiTheme.money(cp.remainingBalance), 18, true));
-        lines.add(Line.hr());
-        addFooter(lines, settings);
+        addFooter(lines, settings, width);
+        lines.add(Line.hrDouble());
         return composeBitmap(width, settings, lines);
     }
 
     public static BufferedImage renderReturnReceipt(SaleReturn sr, ShopSettings settings, Strings s) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
+        boolean wide = width > 400;
         List<Line> lines = new ArrayList<>();
-        addHeader(lines, settings, width);
-        lines.add(Line.hr());
-        lines.add(Line.text(s.t("භාණ්ඩ ආපසු රිසිට්පත", "ITEM RETURN RECEIPT"), 20, true, true));
-        lines.add(Line.kv("Return No", sr.returnNo, 17, true));
-        lines.add(Line.kv("Original Bill", sr.invoiceNo, 16, false));
+        addHeader(lines, settings, s, width);
+        lines.add(Line.hrDouble());
+        lines.add(Line.text(s.t("භාණ්ඩ ආපසු භාරගැනීමේ රිසිට්පත", "ITEM RETURN RECEIPT"), wide ? 21 : 16, true, true));
+        lines.add(Line.kv(s.t("ආපසු අංකය", "Return No"), sr.returnNo, wide ? 18 : 14, true));
+        lines.add(Line.kv(s.t("මුල් බිල් අංකය", "Original Bill"), sr.invoiceNo, wide ? 17 : 13, false));
         if (!isWalkInCustomer(sr.customerId, sr.customerName)) {
-            lines.add(Line.text(sr.customerName, 18, true, true));
+            lines.add(Line.text(sr.customerName, wide ? 21 : 17, true, true));
         }
         lines.add(Line.hr());
-        lines.add(Line.text(Models.resolveFruitForLang(sr.fruitName, settings.language) + " (" + sr.batchCode + ")", 17, true, false));
-        lines.add(Line.kv("Refund", "Rs. " + UiTheme.money(sr.returnAmount), 20, true));
-        lines.add(Line.kv("Mode", sr.refundMode, 16, false));
-        if (!sr.reason.isEmpty()) lines.add(Line.text("Reason: " + sr.reason, 15, false, false));
+        lines.add(Line.text(Models.resolveFruitForLang(sr.fruitName, settings.language) + " (" + sr.batchCode + ")", wide ? 18 : 14, true, false));
+        lines.add(Line.kv(s.t("ආපසු මුදල", "Refund Amount"), "Rs. " + UiTheme.money(sr.returnAmount), wide ? 22 : 18, true));
+        lines.add(Line.kv("Mode", sr.refundMode, wide ? 17 : 13, false));
+        if (!sr.reason.isEmpty()) lines.add(Line.text("Reason: " + sr.reason, wide ? 16 : 13, false, false));
         lines.add(Line.hr());
-        addFooter(lines, settings);
+        addFooter(lines, settings, width);
+        lines.add(Line.hrDouble());
         return composeBitmap(width, settings, lines);
     }
 
     public static BufferedImage renderSettlementReceipt(VendorSettlement st, ShopSettings settings, Strings s) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
+        boolean wide = width > 400;
+        int bodySize = wide ? 18 : 14;
+        int tableSize = wide ? 16 : 13;
         List<Line> lines = new ArrayList<>();
-        addHeader(lines, settings, width);
+        addHeader(lines, settings, s, width);
+        lines.add(Line.hrDouble());
+        lines.add(Line.text(s.t("වෙන්ඩර් ගිණුම් පියවීමේ වාර්තාව", "VENDOR SETTLEMENT RECEIPT"), wide ? 21 : 16, true, true));
+        lines.add(Line.kv("Settlement", st.settlementNo, bodySize, true));
+        lines.add(Line.kv(
+                s.t("දිනය", "Date") + ": " + DATE_FMT.format(Models.parseIso(st.settledAt)),
+                s.t("වේලාව", "Time") + ": " + TIME_FMT.format(Models.parseIso(st.settledAt)),
+                bodySize, false));
+        lines.add(Line.text(st.vendorName, wide ? 23 : 18, true, true));
         lines.add(Line.hr());
-        lines.add(Line.text(s.t("වෙන්ඩර් ගිණුම් පියවීම", "VENDOR SETTLEMENT"), 20, true, true));
-        lines.add(Line.kv("Settlement", st.settlementNo, 17, true));
-        lines.add(Line.text(st.vendorName, 20, true, true));
-        lines.add(Line.hr());
-        lines.add(Line.kv(s.t("මුළු විකුණුම්", "Gross Sales"), "Rs. " + UiTheme.money(st.grossSales), 17, false));
-        lines.add(Line.kv(s.t("කොමිස්", "Commission"), "- Rs. " + UiTheme.money(st.commissionAmount), 17, false));
+        if (!st.items.isEmpty()) {
+            lines.add(Line.row4(
+                    s.t("අයිතමය", "Item"),
+                    s.t("ප්‍රමාණය", "Qty"),
+                    s.t("මිල", "Price"),
+                    s.t("එකතුව", "Total"),
+                    tableSize, true));
+            lines.add(Line.hr());
+            for (SaleItem it : st.items) {
+                lines.add(Line.row4(
+                        formatItemNameWithBatch(it.fruitName, it.batchCode, settings.language,
+                                it.crates, it.weightKg, it.pricedByBox),
+                        formatItemQty(it.weightKg, it.crates, it.pricedByBox),
+                        String.format("%.0f", it.unitPrice),
+                        UiTheme.money(it.lineTotal),
+                        tableSize, false));
+            }
+            lines.add(Line.hr());
+        }
+        lines.add(Line.kv(s.t("මුළු විකුණුම්", "Gross Sales"), "Rs. " + UiTheme.money(st.grossSales), bodySize, false));
+        lines.add(Line.kv(s.t("කොමිස්", "Commission"), "- Rs. " + UiTheme.money(st.commissionAmount), bodySize, false));
         if (st.laborCharge > 0)
-            lines.add(Line.kv(s.laborFee(), "- Rs. " + UiTheme.money(st.laborCharge), 16, false));
+            lines.add(Line.kv(s.laborFee(), "- Rs. " + UiTheme.money(st.laborCharge), bodySize, false));
         if (st.transportCharge > 0)
-            lines.add(Line.kv(s.transportFee(), "- Rs. " + UiTheme.money(st.transportCharge), 16, false));
+            lines.add(Line.kv(s.transportFee(), "- Rs. " + UiTheme.money(st.transportCharge), bodySize, false));
         lines.add(Line.hr());
-        lines.add(Line.kv(s.t("ශුද්ධ මුදල", "Net Payable"), "Rs. " + UiTheme.money(st.netPayable), 22, true));
+        lines.add(Line.kv(s.t("ගෙවිය යුතු ශුද්ධ මුදල", "Net Payable"), "Rs. " + UiTheme.money(st.netPayable), wide ? 24 : 19, true));
+        if (st.notes != null && !st.notes.trim().isEmpty()) {
+            lines.add(Line.text(s.t("සටහන්", "Notes") + ": " + st.notes.trim(), tableSize, false, false));
+        }
         lines.add(Line.hr());
-        addFooter(lines, settings);
+        addFooter(lines, settings, width);
+        lines.add(Line.hrDouble());
         return composeBitmap(width, settings, lines);
     }
 
     public static BufferedImage renderReportReceipt(String title, String dateStr, List<String> rows, ShopSettings settings) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
+        boolean wide = width > 400;
+        Strings s = new Strings(settings.language);
         List<Line> lines = new ArrayList<>();
-        addHeader(lines, settings, width);
-        lines.add(Line.hr());
-        lines.add(Line.text(title, 20, true, true));
-        lines.add(Line.kv("Date", dateStr, 16, false));
+        addHeader(lines, settings, s, width);
+        lines.add(Line.hrDouble());
+        lines.add(Line.text(title, wide ? 21 : 17, true, true));
+        lines.add(Line.kv(s.t("දිනය", "Date"), dateStr, wide ? 17 : 14, false));
         lines.add(Line.hr());
         for (String r : rows) {
             int sep = r.indexOf(": ");
             if (sep > 0 && r.length() < 48) {
-                lines.add(Line.kv(r.substring(0, sep), r.substring(sep + 2), 16, r.startsWith("Total") || r.contains("Cash in Hand")));
+                lines.add(Line.kv(r.substring(0, sep), r.substring(sep + 2), wide ? 17 : 14,
+                        r.startsWith("Total") || r.contains("Cash in Hand")));
             } else {
-                lines.add(Line.text(r, 15, false, false));
+                lines.add(Line.text(r, wide ? 16 : 13, false, false));
             }
         }
         lines.add(Line.hr());
-        addFooter(lines, settings);
+        addFooter(lines, settings, width);
+        lines.add(Line.hrDouble());
         return composeBitmap(width, settings, lines);
     }
 
@@ -233,26 +335,56 @@ public final class ReceiptPrinter {
         );
     }
 
-    private static void addHeader(List<Line> lines, ShopSettings settings, int width) {
+    private static void addHeader(List<Line> lines, ShopSettings settings, Strings s, int width) {
         if (!settings.showShopDetailsOnBill && !settings.thermalHeaderPath.isEmpty()) return;
-        lines.add(Line.text(settings.activeShopName(), width > 400 ? 24 : 19, true, true));
-        if (!settings.address.trim().isEmpty()) {
-            lines.add(Line.text(settings.address.trim(), width > 400 ? 16 : 13, false, true));
+        boolean wide = width > 400;
+        String shop = settings.activeShopName().trim();
+        if (!shop.isEmpty()) {
+            lines.add(Line.text(shop, wide ? 28 : 22, true, true));
         }
-        String tel = settings.formattedPhones();
-        if (!tel.isEmpty()) {
-            lines.add(Line.text("Tel: " + tel, width > 400 ? 16 : 13, false, true));
+        if (!settings.address.trim().isEmpty()) {
+            lines.add(Line.text(settings.address.trim(), wide ? 19 : 15, false, true));
+        }
+        List<String> validPhones = new ArrayList<>();
+        for (String p : settings.phones) {
+            if (p != null && !p.trim().isEmpty()) validPhones.add(p.trim());
+        }
+        for (int i = 0; i < validPhones.size(); i += 2) {
+            String chunk = validPhones.get(i) + (i + 1 < validPhones.size() ? " / " + validPhones.get(i + 1) : "");
+            String prefix = (i == 0) ? s.t("දු.ක", "Tel") + ": " : "";
+            lines.add(Line.text(prefix + chunk, wide ? 19 : 15, false, true));
         }
     }
 
-    private static void addFooter(List<Line> lines, ShopSettings settings) {
+    private static void addFooter(List<Line> lines, ShopSettings settings, int width) {
         String footer = settings.activeFooter().trim();
         if (footer.isEmpty()) footer = "Thank you! Come again.";
+        double scaled = width > 400 ? settings.footerFontSize : Math.max(11.0, Math.min(26.0, settings.footerFontSize * 0.8));
+        int fSize = (int) Math.max(12, Math.min(28, Math.round(scaled)));
         for (String l : footer.split("\\r?\\n")) {
             if (!l.trim().isEmpty()) {
-                lines.add(Line.text(l.trim(), (int) Math.max(13, Math.min(26, settings.footerFontSize)), settings.footerBold, true));
+                lines.add(Line.styledText(l.trim(), fSize, settings.footerBold,
+                        settings.footerItalic, settings.footerUnderline, true));
             }
         }
+    }
+
+    private static List<String> wrapText(String text, FontMetrics fm, int maxWidth) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) { out.add(""); return out; }
+        if (fm.stringWidth(text) <= maxWidth) { out.add(text); return out; }
+        StringBuilder cur = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String cand = cur.length() == 0 ? word : cur + " " + word;
+            if (fm.stringWidth(cand) <= maxWidth) {
+                cur = new StringBuilder(cand);
+            } else {
+                if (cur.length() > 0) out.add(cur.toString());
+                cur = new StringBuilder(word);
+            }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
     }
 
     private static BufferedImage composeBitmap(int width, ShopSettings settings, List<Line> lines) {
@@ -277,12 +409,12 @@ public final class ReceiptPrinter {
             } catch (Exception ignored) {}
         }
 
-        int estHeight = headerH + 40;
+        int estHeight = headerH + 80;
         for (Line l : lines) {
-            estHeight += l.divider ? 14 : (l.fontSize + 14);
+            estHeight += l.divider ? 18 : ((l.fontSize + 18) * (l.cols != null ? 2 : 1));
         }
 
-        BufferedImage img = new BufferedImage(width, Math.max(120, estHeight), BufferedImage.TYPE_INT_RGB);
+        BufferedImage img = new BufferedImage(width, Math.max(160, estHeight), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         g.setColor(Color.WHITE);
         g.fillRect(0, 0, img.getWidth(), img.getHeight());
@@ -297,16 +429,53 @@ public final class ReceiptPrinter {
 
         g.setColor(Color.BLACK);
         int pad = 12;
+        int innerW = width - pad * 2;
+        Stroke solidStroke = new BasicStroke(1.6f);
+        Stroke dashedStroke = new BasicStroke(1.2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                10f, new float[]{6f, 4f}, 0f);
+
         for (Line l : lines) {
             if (l.divider) {
-                y += 4;
-                g.drawLine(pad, y, width - pad, y);
-                y += 10;
+                y += 5;
+                if (l.doubleDivider) {
+                    g.setStroke(solidStroke);
+                    g.drawLine(pad, y, width - pad, y);
+                    g.drawLine(pad, y + 4, width - pad, y + 4);
+                    y += 12;
+                } else {
+                    g.setStroke(dashedStroke);
+                    g.drawLine(pad, y, width - pad, y);
+                    g.setStroke(solidStroke);
+                    y += 9;
+                }
                 continue;
             }
-            Font font = UiTheme.uiFont(l.bold ? Font.BOLD : Font.PLAIN, l.fontSize);
+            int style = (l.bold ? Font.BOLD : Font.PLAIN) | (l.italic ? Font.ITALIC : 0);
+            Font font = UiTheme.uiFont(style, l.fontSize);
             g.setFont(font);
             FontMetrics fm = g.getFontMetrics();
+
+            if (l.cols != null && l.cols.length == 4) {
+                int c1W = (int) Math.round(innerW * 0.42);
+                int c2X = pad + (int) Math.round(innerW * 0.60);
+                int c3X = pad + (int) Math.round(innerW * 0.76);
+                int c4X = width - pad;
+                List<String> wrapped = wrapText(l.cols[0], fm, c1W - 4);
+                int firstBaseline = y + fm.getAscent();
+                for (int wi = 0; wi < wrapped.size(); wi++) {
+                    int baseline = firstBaseline + wi * (fm.getHeight() + 1);
+                    g.drawString(wrapped.get(wi), pad, baseline);
+                }
+                String s2 = l.cols[1] == null ? "" : l.cols[1];
+                String s3 = l.cols[2] == null ? "" : l.cols[2];
+                String s4 = l.cols[3] == null ? "" : l.cols[3];
+                g.drawString(s2, Math.max(pad + c1W, c2X - fm.stringWidth(s2)), firstBaseline);
+                g.drawString(s3, Math.max(c2X + 2, c3X - fm.stringWidth(s3)), firstBaseline);
+                g.drawString(s4, Math.max(c3X + 2, c4X - fm.stringWidth(s4)), firstBaseline);
+                y += wrapped.size() * (fm.getHeight() + 1) + 5;
+                continue;
+            }
+
             y += fm.getAscent();
             if (l.right != null) {
                 g.drawString(l.left, pad, y);
@@ -314,9 +483,19 @@ public final class ReceiptPrinter {
                 g.drawString(l.right, Math.max(pad, width - pad - rw), y);
             } else if (l.center) {
                 int tw = fm.stringWidth(l.left);
-                g.drawString(l.left, Math.max(pad, (width - tw) / 2), y);
+                int drawX = Math.max(pad, (width - tw) / 2);
+                g.drawString(l.left, drawX, y);
+                if (l.underline) {
+                    g.setStroke(solidStroke);
+                    g.drawLine(drawX, y + 3, drawX + Math.min(tw, innerW), y + 3);
+                }
             } else {
                 g.drawString(l.left, pad, y);
+                if (l.underline) {
+                    g.setStroke(solidStroke);
+                    int tw = fm.stringWidth(l.left);
+                    g.drawLine(pad, y + 3, pad + Math.min(tw, innerW), y + 3);
+                }
             }
             y += fm.getDescent() + 6;
         }

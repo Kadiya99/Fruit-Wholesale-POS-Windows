@@ -89,88 +89,14 @@ public final class SettingsPanel extends JPanel {
         content.add(licCard);
         content.add(Box.createVerticalStrut(12));
 
-        // 1B. Appearance, Theme Colors, Button Shape & Recent Bills Limit
-        JPanel themeCard = UiTheme.cardPanel(dark);
-        themeCard.setLayout(new BoxLayout(themeCard, BoxLayout.Y_AXIS));
-        themeCard.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel themeHdr = sectionHeader(s.t("තේමා වර්ණ, බොත්තම් හැඩය සහ මෑත බිල්පත්",
-                "Appearance — Theme Colors, Button Shape & Recent Bills"), dark);
-        themeHdr.setAlignmentX(Component.LEFT_ALIGNMENT);
-        themeCard.add(themeHdr);
-        themeCard.add(Box.createVerticalStrut(8));
-
-        String[][] colorPresets = {
-            {"#167A48", "Green"},
-            {"#0D6EFD", "Blue"},
-            {"#0F766E", "Teal"},
-            {"#6D28D9", "Purple"},
-            {"#C2410C", "Orange"},
-            {"#BE123C", "Crimson"},
-            {"#B45309", "Amber"},
-            {"#334155", "Slate"}
-        };
+        // 1B. Themes (Day / Dark / AMOLED, Theme Colors & Button Shape — Full Access Only)
         JTextField themeHexF = new JTextField(cfg.themeColorHex, 8);
         UiTheme.styleField(themeHexF, dark);
-
-        JPanel swatchRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        swatchRow.setOpaque(false);
-        swatchRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        swatchRow.add(styledLabel("Theme Color:", dark));
-        for (String[] preset : colorPresets) {
-            Color c = UiTheme.parseHexColor(preset[0], UiTheme.PRIMARY);
-            boolean active = preset[0].equalsIgnoreCase(cfg.themeColorHex);
-            JButton sw = new UiTheme.RoundedButton(
-                    active ? "✓ " + preset[1] : preset[1], c, c.darker(), Color.WHITE,
-                    active ? UiTheme.text(dark) : null, -1);
-            sw.setFont(UiTheme.uiFont(Font.BOLD, 11));
-            sw.setBorder(new EmptyBorder(5, 10, 5, 10));
-            sw.addActionListener(e -> {
-                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
-                next.themeColorHex = preset[0];
-                store.updateSettings(next);
-                onRefreshApp.run();
-            });
-            swatchRow.add(sw);
-        }
-        JButton customColorBtn = UiTheme.secondaryButton("Custom Color...", dark);
-        customColorBtn.addActionListener(e -> {
-            Color chosen = JColorChooser.showDialog(this, "Choose Theme Color",
-                    UiTheme.parseHexColor(store.settings.themeColorHex, UiTheme.PRIMARY));
-            if (chosen != null) {
-                String hex = UiTheme.toHexColor(chosen);
-                themeHexF.setText(hex);
-                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
-                next.themeColorHex = hex;
-                store.updateSettings(next);
-                onRefreshApp.run();
-            }
-        });
-        swatchRow.add(customColorBtn);
-        themeCard.add(swatchRow);
-        themeCard.add(Box.createVerticalStrut(8));
-
-        JPanel shapeAndBillsGrid = new JPanel(new GridLayout(0, 2, 12, 8));
-        shapeAndBillsGrid.setOpaque(false);
-        shapeAndBillsGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
-
         JComboBox<String> themeModeCb = new JComboBox<>(new String[]{
             "Day Mode (Light)", "Dark Mode", "AMOLED (Pure Black)"
         });
         UiTheme.styleCombo(themeModeCb, dark);
         themeModeCb.setSelectedIndex(!cfg.darkMode ? 0 : (cfg.amoledMode ? 2 : 1));
-        themeModeCb.addActionListener(e -> {
-            int idx = themeModeCb.getSelectedIndex();
-            boolean nextDark = idx != 0;
-            boolean nextAmoled = idx == 2;
-            if (nextDark != store.settings.darkMode || nextAmoled != store.settings.amoledMode) {
-                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
-                next.darkMode = nextDark;
-                next.amoledMode = nextAmoled;
-                store.updateSettings(next);
-                onRefreshApp.run();
-            }
-        });
-
         int[] shapeRadii = {2, 10, 16, 24};
         JComboBox<String> btnShapeCb = new JComboBox<>(new String[]{
             "Square (2px)", "Soft (10px)", "Rounded (16px)", "Pill (24px)"
@@ -181,15 +107,108 @@ public final class SettingsPanel extends JPanel {
             if (shapeRadii[i] == cfg.buttonRadius) shapeIdx = i;
         }
         btnShapeCb.setSelectedIndex(shapeIdx);
-        btnShapeCb.addActionListener(e -> {
-            int chosenRadius = shapeRadii[Math.max(0, btnShapeCb.getSelectedIndex())];
-            if (chosenRadius != store.settings.buttonRadius) {
-                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
-                next.buttonRadius = chosenRadius;
-                store.updateSettings(next);
-                onRefreshApp.run();
+
+        JPanel themeCard = UiTheme.accentCardPanel(dark, full ? UiTheme.PRIMARY : UiTheme.ACCENT_AMBER);
+        themeCard.setLayout(new BoxLayout(themeCard, BoxLayout.Y_AXIS));
+        themeCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        if (!full) {
+            JPanel lockThemeRow = new JPanel(new BorderLayout(10, 0));
+            lockThemeRow.setOpaque(false);
+            lockThemeRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+            lockThemeRow.add(sectionHeader("Themes (Dark / AMOLED / Custom Colors / Button Shape)", dark), BorderLayout.WEST);
+            JButton unlockTh = UiTheme.accentButton("[Pro] Unlock Full Access", UiTheme.ACCENT_AMBER);
+            unlockTh.addActionListener(e -> UiTheme.showFullAccessRequired(this, store, "Custom Themes & AMOLED Mode", onRefreshApp));
+            lockThemeRow.add(unlockTh, BorderLayout.EAST);
+            themeCard.add(lockThemeRow);
+        } else {
+            JLabel themeHdr = sectionHeader(s.t("තේමා වර්ණ, AMOLED සහ බොත්තම් හැඩය",
+                    "Themes — Day / Dark / AMOLED, Colors & Button Shape"), dark);
+            themeHdr.setAlignmentX(Component.LEFT_ALIGNMENT);
+            themeCard.add(themeHdr);
+            themeCard.add(Box.createVerticalStrut(8));
+
+            String[][] colorPresets = {
+                {"#167A48", "Green"}, {"#0D6EFD", "Blue"}, {"#0F766E", "Teal"}, {"#6D28D9", "Purple"},
+                {"#C2410C", "Orange"}, {"#BE123C", "Crimson"}, {"#B45309", "Amber"}, {"#334155", "Slate"}
+            };
+            JPanel swatchRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+            swatchRow.setOpaque(false);
+            swatchRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+            swatchRow.add(styledLabel("Theme Color:", dark));
+            for (String[] preset : colorPresets) {
+                Color c = UiTheme.parseHexColor(preset[0], UiTheme.PRIMARY);
+                boolean active = preset[0].equalsIgnoreCase(cfg.themeColorHex);
+                JButton sw = new UiTheme.RoundedButton(
+                        active ? "✓ " + preset[1] : preset[1], c, c.darker(), Color.WHITE,
+                        active ? UiTheme.text(dark) : null, -1);
+                sw.setFont(UiTheme.uiFont(Font.BOLD, 11));
+                sw.setBorder(new EmptyBorder(5, 10, 5, 10));
+                sw.addActionListener(e -> {
+                    ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                    next.themeColorHex = preset[0];
+                    store.updateSettings(next);
+                    onRefreshApp.run();
+                });
+                swatchRow.add(sw);
             }
-        });
+            JButton customColorBtn = UiTheme.secondaryButton("Custom Color...", dark);
+            customColorBtn.addActionListener(e -> {
+                Color chosen = JColorChooser.showDialog(this, "Choose Theme Color",
+                        UiTheme.parseHexColor(store.settings.themeColorHex, UiTheme.PRIMARY));
+                if (chosen != null) {
+                    String hex = UiTheme.toHexColor(chosen);
+                    themeHexF.setText(hex);
+                    ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                    next.themeColorHex = hex;
+                    store.updateSettings(next);
+                    onRefreshApp.run();
+                }
+            });
+            swatchRow.add(customColorBtn);
+            themeCard.add(swatchRow);
+            themeCard.add(Box.createVerticalStrut(8));
+
+            themeModeCb.addActionListener(e -> {
+                int idx = themeModeCb.getSelectedIndex();
+                boolean nextDark = idx != 0;
+                boolean nextAmoled = idx == 2;
+                if (nextDark != store.settings.darkMode || nextAmoled != store.settings.amoledMode) {
+                    ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                    next.darkMode = nextDark;
+                    next.amoledMode = nextAmoled;
+                    store.updateSettings(next);
+                    onRefreshApp.run();
+                }
+            });
+            btnShapeCb.addActionListener(e -> {
+                int chosenRadius = shapeRadii[Math.max(0, btnShapeCb.getSelectedIndex())];
+                if (chosenRadius != store.settings.buttonRadius) {
+                    ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                    next.buttonRadius = chosenRadius;
+                    store.updateSettings(next);
+                    onRefreshApp.run();
+                }
+            });
+
+            JPanel themeGrid = new JPanel(new GridLayout(0, 2, 12, 8));
+            themeGrid.setOpaque(false);
+            themeGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+            themeGrid.add(styledLabel("Theme Mode:", dark)); themeGrid.add(themeModeCb);
+            themeGrid.add(styledLabel("Button Shape:", dark)); themeGrid.add(btnShapeCb);
+            themeCard.add(themeGrid);
+        }
+        content.add(themeCard);
+        content.add(Box.createVerticalStrut(12));
+
+        // 1C. Dashboard Layout — Recent Bills Limit & Quick Actions Edit Mode
+        JPanel dashCfgCard = UiTheme.cardPanel(dark);
+        dashCfgCard.setLayout(new BoxLayout(dashCfgCard, BoxLayout.Y_AXIS));
+        dashCfgCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel dashHdr = sectionHeader("Dashboard — Recent Bills & Quick Actions Edit Mode", dark);
+        dashHdr.setAlignmentX(Component.LEFT_ALIGNMENT);
+        dashCfgCard.add(dashHdr);
+        dashCfgCard.add(Box.createVerticalStrut(8));
 
         int[] recentOpts = {5, 10, 20};
         JComboBox<String> recentLimitCb = new JComboBox<>(new String[]{
@@ -210,16 +229,50 @@ public final class SettingsPanel extends JPanel {
                 onRefreshApp.run();
             }
         });
+        JPanel recRow = new JPanel(new GridLayout(0, 2, 12, 8));
+        recRow.setOpaque(false);
+        recRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        recRow.add(styledLabel("Recent Bills Displayed (Dashboard):", dark));
+        recRow.add(recentLimitCb);
+        dashCfgCard.add(recRow);
+        dashCfgCard.add(Box.createVerticalStrut(8));
 
-        shapeAndBillsGrid.add(styledLabel("Theme Mode:", dark));
-        shapeAndBillsGrid.add(themeModeCb);
-        shapeAndBillsGrid.add(styledLabel("Button Shape:", dark));
-        shapeAndBillsGrid.add(btnShapeCb);
-        shapeAndBillsGrid.add(styledLabel("Recent Bills Displayed (Dashboard):", dark));
-        shapeAndBillsGrid.add(recentLimitCb);
-        themeCard.add(shapeAndBillsGrid);
+        JLabel qaLbl = styledLabel("Quick Action Buttons on Dashboard (Check to show):", dark);
+        qaLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        dashCfgCard.add(qaLbl);
+        dashCfgCard.add(Box.createVerticalStrut(4));
 
-        content.add(themeCard);
+        String[][] qaItems = {
+            {"new_sale", s.newSale()},
+            {"stock_in", s.stockIn()},
+            {"settle_credit", s.settleCredit()},
+            {"vendor_settlement", s.vendorSettlement()},
+            {"return_item", s.returnItem()},
+            {"reports", s.navReports()}
+        };
+        JPanel qaChecksPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        qaChecksPanel.setOpaque(false);
+        qaChecksPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        for (String[] item : qaItems) {
+            final String key = item[0];
+            JCheckBox cb = new JCheckBox(item[1], cfg.quickActions.contains(key));
+            cb.setOpaque(false);
+            cb.setFont(UiTheme.uiFont(Font.BOLD, 12));
+            cb.setForeground(UiTheme.text(dark));
+            cb.addActionListener(e -> {
+                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                if (cb.isSelected()) {
+                    if (!next.quickActions.contains(key)) next.quickActions.add(key);
+                } else {
+                    next.quickActions.remove(key);
+                }
+                store.updateSettings(next);
+                onRefreshApp.run();
+            });
+            qaChecksPanel.add(cb);
+        }
+        dashCfgCard.add(qaChecksPanel);
+        content.add(dashCfgCard);
         content.add(Box.createVerticalStrut(12));
 
         // 2. Shop Profile & Branding (Single phone in Free Tier; Multiple phones in Full Access)

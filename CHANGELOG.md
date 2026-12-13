@@ -4,6 +4,28 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.1.4_patch_02] — 2026-12-13
+
+### ✨ New Features & Improvements
+- **Native Windows `.exe` Application & Installer**:
+  - Packaged as a native Windows **`FruitWholesalePOS.exe`** (via `jpackage` with embedded runtime — no separate Java installation required) with the new multi-resolution **Fruit POS** `.ico` logo, plus GitHub Actions automatic `.exe` installer build.
+- **New Official App Logo**:
+  - Applied the new **Fruit POS Wholesale System** logo to the Windows `.exe` icon, window titlebar/taskbar icon, and sidebar default branding.
+- **Android-Style Thermal Bill Layout on Windows**:
+  - Upgraded `ReceiptPrinter` to match the Android POS bill design pixel-for-pixel: crisp **4-column tabular item layout** (`Item | Qty | Price | Total`) with word-wrapping, double-line top/bottom dividers, dashed section dividers, bold centered customer name, styled footer, and full itemized Vendor Settlement receipts.
+- **Vendor Settlement Editing (`Keep Current` or `Edit`)**:
+  - Choose **Keep Current** or **Edit** during Vendor Settlement to modify **Stock (Kg/Boxes)**, **Stock Price (Rs.)**, and **Commission (Rs.)** with live recalculation.
+- **Clickable Dashboard Tiles (Brief History & Print)**:
+  - Click **Today's Sales**, **Today's Commission**, **Cash in Hand**, or **Total Outstanding** tiles on the Dashboard to view and print their detailed history.
+- **Vendor Settlement Quick Action + Quick Actions Edit Mode**:
+  - Added **Vendor Settlement** button to Dashboard Quick Actions and a **Quick Actions Edit Mode** section in **Settings**.
+- **GitHub Releases Link in Check for Updates**:
+  - Added an **Open GitHub Releases** button directly inside **Check for Updates** (and `.exe` update download support).
+- **Themes Exclusive to Full Access**:
+  - All Theme options (**Day / Dark / AMOLED**, **Theme Colors**, and **Button Shapes**) are now strictly restricted to **Full Access** users.
+
+---
+
 ## [v1.1.4_patch_01] — 2026-12-13
 
 ### ✨ New Features

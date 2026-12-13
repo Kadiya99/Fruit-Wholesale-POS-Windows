@@ -176,6 +176,12 @@ public final class DataStore {
             if (fruits.isEmpty()) seedDefaultFruits();
         }
         recomputeLicense();
+        if (isFreeTier()) {
+            settings.darkMode = false;
+            settings.amoledMode = false;
+            settings.themeColorHex = "#167A48";
+            settings.buttonRadius = 10;
+        }
         UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode, settings.darkMode);
         configureCrossDevicePoll();
         AppLogger.get().info("System", "Windows POS started (v" + APP_VERSION + ")",
@@ -396,6 +402,12 @@ public final class DataStore {
             reconcileCustomerBills(c);
         }
         recomputeLicense();
+        if (isFreeTier()) {
+            settings.darkMode = false;
+            settings.amoledMode = false;
+            settings.themeColorHex = "#167A48";
+            settings.buttonRadius = 10;
+        }
         UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode, settings.darkMode);
     }
 
@@ -564,6 +576,10 @@ public final class DataStore {
             updated.autoRefreshSeconds = 0;
             updated.appLockEnabled = false;
             updated.crossDeviceSyncEnabled = false;
+            updated.darkMode = false;
+            updated.amoledMode = false;
+            updated.themeColorHex = "#167A48";
+            updated.buttonRadius = 10;
         }
         this.settings = updated;
         UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode, settings.darkMode);
@@ -1170,19 +1186,43 @@ public final class DataStore {
     }
 
     public synchronized VendorSettlement settleVendor(Vendor vendor, double laborCharge, double transportCharge, String notes) {
+        return settleVendor(vendor, laborCharge, transportCharge, notes, null);
+    }
+
+    public synchronized VendorSettlement settleVendor(
+            Vendor vendor, double laborCharge, double transportCharge, String notes, List<SaleItem> editedItems) {
         if (!isFullAccess()) throw new IllegalStateException("Vendor Settlement requires Full Access.");
         List<SaleItem> rawItems = getRawUnsettledSaleItemsForVendor(vendor.id);
         List<SaleReturn> rawReturns = getRawUnsettledReturnsForVendor(vendor.id);
         NettedVendorLedger netted = netVendorItemsAndReturns(rawItems, rawReturns);
-        if (netted.activeItems.isEmpty()) throw new IllegalStateException("No unsettled sales for this vendor.");
+        boolean useEdited = editedItems != null && !editedItems.isEmpty();
+        List<SaleItem> activeItems = useEdited ? editedItems : netted.activeItems;
+        List<SaleReturn> postReturns = useEdited ? Collections.emptyList() : netted.postSettlementReturns;
+        if (activeItems.isEmpty()) throw new IllegalStateException("No unsettled sales for this vendor.");
+
+        if (useEdited) {
+            Map<Integer, SaleItem> byId = new HashMap<>();
+            for (SaleItem ed : editedItems) byId.put(ed.id, ed);
+            for (SaleItem raw : rawItems) {
+                SaleItem ed = byId.get(raw.id);
+                if (ed != null) {
+                    raw.weightKg = ed.weightKg;
+                    raw.crates = ed.crates;
+                    raw.unitPrice = ed.unitPrice;
+                    raw.lineTotal = ed.lineTotal;
+                    raw.commissionAmount = ed.commissionAmount;
+                    raw.vendorAmount = ed.vendorAmount;
+                }
+            }
+        }
 
         double gross = 0, comm = 0, share = 0;
-        for (SaleItem it : netted.activeItems) {
+        for (SaleItem it : activeItems) {
             gross += it.lineTotal;
             comm += it.commissionAmount;
             share += it.vendorAmount;
         }
-        for (SaleReturn r : netted.postSettlementReturns) {
+        for (SaleReturn r : postReturns) {
             gross -= r.returnAmount;
             comm -= r.commissionReversed;
             share -= r.vendorDeducted;
@@ -1200,8 +1240,8 @@ public final class DataStore {
         st.netPayable = Math.max(0, round2(share - st.laborCharge - st.transportCharge));
         st.notes = notes == null ? "" : notes.trim();
         st.settledAt = nowIso();
-        st.items.addAll(netted.activeItems);
-        st.returns.addAll(netted.postSettlementReturns);
+        st.items.addAll(activeItems);
+        st.returns.addAll(postReturns);
 
         for (SaleItem it : rawItems) it.settlementId = st.id;
         for (SaleReturn r : rawReturns) r.settlementId = st.id;

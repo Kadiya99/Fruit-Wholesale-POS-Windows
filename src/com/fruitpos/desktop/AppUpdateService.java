@@ -115,12 +115,13 @@ public final class AppUpdateService {
                 if (a instanceof Map<?, ?>) {
                     Map<String, Object> am = (Map<String, Object>) a;
                     String name = MiniJson.str(am, "name", "");
-                    if (name.toLowerCase().endsWith(".jar")) {
+                    String low = name.toLowerCase();
+                    if (low.endsWith(".exe") || low.endsWith(".jar")) {
                         jarUrl = MiniJson.str(am, "browser_download_url", "");
                         jarName = name;
                         Object sz = am.get("size");
                         if (sz instanceof Number) jarSize = ((Number) sz).longValue();
-                        break;
+                        if (low.endsWith(".exe")) break; // prefer native .exe if available
                     }
                 }
             }
@@ -177,17 +178,29 @@ public final class AppUpdateService {
 
         JButton installBtn = UiTheme.primaryButton("Download & Install");
         installBtn.setVisible(false);
+        JButton githubBtn = UiTheme.secondaryButton("Open GitHub Releases", dark);
         JButton closeBtn = UiTheme.secondaryButton("Close", dark);
         closeBtn.addActionListener(e -> dlg.dispose());
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         foot.setOpaque(false);
+        foot.add(githubBtn);
         foot.add(installBtn);
         foot.add(closeBtn);
         root.add(foot, BorderLayout.SOUTH);
         dlg.setContentPane(root);
 
         final ReleaseInfo[] foundHolder = {preloaded};
+        githubBtn.addActionListener(e -> {
+            String url = (foundHolder[0] != null && foundHolder[0].htmlUrl != null && !foundHolder[0].htmlUrl.isEmpty())
+                    ? foundHolder[0].htmlUrl
+                    : ("https://github.com/" + GITHUB_REPO + "/releases");
+            try {
+                Desktop.getDesktop().browse(URI.create(url));
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dlg, "Open in browser:\n" + url);
+            }
+        });
 
         Runnable renderRelease = () -> {
             ReleaseInfo info = foundHolder[0];
@@ -302,17 +315,23 @@ public final class AppUpdateService {
         dlg.setVisible(true);
     }
 
-    private static void installAndRestart(JDialog dlg, Path downloadedJar) {
+    private static void installAndRestart(JDialog dlg, Path downloadedFile) {
         try {
+            if (downloadedFile.toString().toLowerCase().endsWith(".exe")) {
+                new ProcessBuilder(downloadedFile.toAbsolutePath().toString()).start();
+                AppLogger.get().info("Updater", "Launching Windows EXE installer", downloadedFile.toString());
+                System.exit(0);
+                return;
+            }
             Path running = Paths.get(AppUpdateService.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             if (Files.isRegularFile(running) && running.toString().toLowerCase().endsWith(".jar")) {
                 Path targetDir = running.getParent();
-                Path finalJar = targetDir.resolve(downloadedJar.getFileName());
+                Path finalJar = targetDir.resolve(downloadedFile.getFileName());
                 Path runBat = targetDir.resolve("Run-POS.bat");
                 Path bat = Files.createTempFile("update_fruit_pos_", ".bat");
                 String script = "@echo off\r\n"
                         + "timeout /t 2 /nobreak >nul\r\n"
-                        + "copy /Y \"" + downloadedJar.toAbsolutePath() + "\" \"" + finalJar.toAbsolutePath() + "\" >nul\r\n"
+                        + "copy /Y \"" + downloadedFile.toAbsolutePath() + "\" \"" + finalJar.toAbsolutePath() + "\" >nul\r\n"
                         + "if exist \"" + runBat.toAbsolutePath() + "\" (\r\n"
                         + "  > \"" + runBat.toAbsolutePath() + "\" echo @echo off\r\n"
                         + "  >> \"" + runBat.toAbsolutePath() + "\" echo start \"\" javaw -jar \"%%~dp0" + finalJar.getFileName() + "\"\r\n"
@@ -325,13 +344,13 @@ public final class AppUpdateService {
                 System.exit(0);
             } else {
                 JOptionPane.showMessageDialog(dlg,
-                        "Update downloaded to:\n" + downloadedJar.toAbsolutePath()
-                                + "\n\nRun this JAR file to use the new version.");
-                Desktop.getDesktop().open(downloadedJar.getParent().toFile());
+                        "Update downloaded to:\n" + downloadedFile.toAbsolutePath()
+                                + "\n\nRun this file to use the new version.");
+                Desktop.getDesktop().open(downloadedFile.getParent().toFile());
             }
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(dlg,
-                    "Update downloaded to:\n" + downloadedJar.toAbsolutePath()
+                    "Update downloaded to:\n" + downloadedFile.toAbsolutePath()
                             + "\n\nPlease launch it manually. (" + ex.getMessage() + ")");
         }
     }
