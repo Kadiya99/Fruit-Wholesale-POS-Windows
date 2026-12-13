@@ -48,19 +48,28 @@ public final class AppUpdateService {
     public static int compareVersions(String a, String b) {
         int[] pa = parseParts(a);
         int[] pb = parseParts(b);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             if (pa[i] != pb[i]) return Integer.compare(pa[i], pb[i]);
         }
         return 0;
     }
 
     private static int[] parseParts(String raw) {
-        int[] out = {0, 0, 0};
+        int[] out = {0, 0, 0, 0};
         if (raw == null) return out;
         String clean = raw.trim().replaceFirst("^[vV]", "");
-        int cut = clean.indexOf('+');
+        int plus = clean.indexOf('+');
+        if (plus >= 0) clean = clean.substring(0, plus);
+        java.util.regex.Matcher pm = java.util.regex.Pattern
+                .compile("(?i)[_-]?patch[_-]?(\\d+)$")
+                .matcher(clean);
+        if (pm.find()) {
+            try { out[3] = Integer.parseInt(pm.group(1)); } catch (Exception ignored) {}
+            clean = clean.substring(0, pm.start());
+        }
+        int cut = clean.indexOf('-');
         if (cut >= 0) clean = clean.substring(0, cut);
-        cut = clean.indexOf('-');
+        cut = clean.indexOf('_');
         if (cut >= 0) clean = clean.substring(0, cut);
         String[] segs = clean.split("\\.");
         for (int i = 0; i < Math.min(3, segs.length); i++) {

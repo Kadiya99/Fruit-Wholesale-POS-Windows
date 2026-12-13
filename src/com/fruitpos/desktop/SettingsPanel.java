@@ -153,6 +153,24 @@ public final class SettingsPanel extends JPanel {
         shapeAndBillsGrid.setOpaque(false);
         shapeAndBillsGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
 
+        JComboBox<String> themeModeCb = new JComboBox<>(new String[]{
+            "Day Mode (Light)", "Dark Mode", "AMOLED (Pure Black)"
+        });
+        UiTheme.styleCombo(themeModeCb, dark);
+        themeModeCb.setSelectedIndex(!cfg.darkMode ? 0 : (cfg.amoledMode ? 2 : 1));
+        themeModeCb.addActionListener(e -> {
+            int idx = themeModeCb.getSelectedIndex();
+            boolean nextDark = idx != 0;
+            boolean nextAmoled = idx == 2;
+            if (nextDark != store.settings.darkMode || nextAmoled != store.settings.amoledMode) {
+                ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
+                next.darkMode = nextDark;
+                next.amoledMode = nextAmoled;
+                store.updateSettings(next);
+                onRefreshApp.run();
+            }
+        });
+
         int[] shapeRadii = {2, 10, 16, 24};
         JComboBox<String> btnShapeCb = new JComboBox<>(new String[]{
             "Square (2px)", "Soft (10px)", "Rounded (16px)", "Pill (24px)"
@@ -193,6 +211,8 @@ public final class SettingsPanel extends JPanel {
             }
         });
 
+        shapeAndBillsGrid.add(styledLabel("Theme Mode:", dark));
+        shapeAndBillsGrid.add(themeModeCb);
         shapeAndBillsGrid.add(styledLabel("Button Shape:", dark));
         shapeAndBillsGrid.add(btnShapeCb);
         shapeAndBillsGrid.add(styledLabel("Recent Bills Displayed (Dashboard):", dark));
@@ -610,6 +630,170 @@ public final class SettingsPanel extends JPanel {
             fbCard.add(fbIntervalRow);
             fbCard.add(Box.createVerticalStrut(8));
             fbCard.add(fbSyncBtns);
+            fbCard.add(Box.createVerticalStrut(12));
+
+            // Cross-Device Sync (Same Phone Number — 2 Android / 2 Windows / Android + Windows)
+            JSeparator crossSep = new JSeparator();
+            crossSep.setForeground(UiTheme.border(dark));
+            crossSep.setMaximumSize(new Dimension(Integer.MAX_VALUE, 2));
+            fbCard.add(crossSep);
+            fbCard.add(Box.createVerticalStrut(10));
+
+            JPanel crossTop = new JPanel(new BorderLayout(8, 0));
+            crossTop.setOpaque(false);
+            crossTop.setAlignmentX(Component.LEFT_ALIGNMENT);
+            crossTop.add(sectionHeader("Cross-Device Sync (Same Phone Number)", dark), BorderLayout.WEST);
+            JLabel rolePill = cfg.isMainDevice
+                    ? UiTheme.pillBadge("★ MAIN DEVICE", dark ? new Color(0x1B, 0x3A, 0x29) : UiTheme.PRIMARY_SOFT, UiTheme.PRIMARY)
+                    : UiTheme.pillBadge("LINKED DEVICE", new Color(0xDB, 0xEA, 0xFE), new Color(0x1E, 0x40, 0xAF));
+            crossTop.add(rolePill, BorderLayout.EAST);
+
+            FirebaseSyncService.CrossDeviceRoomInfo roomInfo = store.crossDeviceRoomInfo;
+            StringBuilder devSummary = new StringBuilder();
+            devSummary.append("Phone: ").append(cfg.signedInPhone.isEmpty() ? "(not set)" : cfg.signedInPhone);
+            if (roomInfo != null && !roomInfo.linkedDevices.isEmpty()) {
+                devSummary.append("   |   Linked Devices (").append(roomInfo.linkedDevices.size()).append("): ");
+                for (int i = 0; i < roomInfo.linkedDevices.size(); i++) {
+                    FirebaseSyncService.LinkedDeviceInfo ld = roomInfo.linkedDevices.get(i);
+                    if (i > 0) devSummary.append(", ");
+                    devSummary.append(ld.platform.toUpperCase());
+                    if (ld.isMain) devSummary.append(" ★");
+                }
+            }
+            if (!cfg.lastCrossDeviceSyncAt.isEmpty()) {
+                devSummary.append("   |   Last Synced: ").append(cfg.lastCrossDeviceSyncAt);
+            }
+            JLabel crossMeta = styledLabel(devSummary.toString(), dark);
+            crossMeta.setForeground(UiTheme.muted(dark));
+            crossMeta.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JCheckBox crossSyncCb = new JCheckBox(
+                    "Enable Cross-Device Sync (syncs database across Android & Windows devices on the same phone number)",
+                    cfg.crossDeviceSyncEnabled);
+            crossSyncCb.setOpaque(false);
+            crossSyncCb.setFont(UiTheme.uiFont(Font.BOLD, 13));
+            crossSyncCb.setForeground(UiTheme.text(dark));
+            crossSyncCb.setAlignmentX(Component.LEFT_ALIGNMENT);
+            crossSyncCb.addActionListener(e -> {
+                boolean enable = crossSyncCb.isSelected();
+                if (!enable) {
+                    store.settings.crossDeviceSyncEnabled = false;
+                    store.configureCrossDevicePoll();
+                    store.save();
+                    rebuild();
+                    return;
+                }
+                crossSyncCb.setEnabled(false);
+                new SwingWorker<FirebaseSyncService.CrossDeviceSyncOutcome, Void>() {
+                    @Override protected FirebaseSyncService.CrossDeviceSyncOutcome doInBackground() throws Exception {
+                        return store.firebase.enableCrossDeviceSync(store, false);
+                    }
+                    @Override protected void done() {
+                        crossSyncCb.setEnabled(true);
+                        try {
+                            FirebaseSyncService.CrossDeviceSyncOutcome out = get();
+                            store.crossDeviceRoomInfo = out.roomInfo;
+                            store.settings.crossDeviceSyncEnabled = true;
+                            store.settings.isMainDevice = out.isMainDevice;
+                            store.settings.lastCrossDeviceSyncAt = out.syncedAt;
+                            store.configureCrossDevicePoll();
+                            store.save();
+                            JOptionPane.showMessageDialog(SettingsPanel.this,
+                                    "pulled".equals(out.action)
+                                            ? "Cross-Device Sync enabled! Pulled database from Main Device."
+                                            : "Cross-Device Sync enabled! This PC is set as the Main Device.");
+                            onRefreshApp.run();
+                        } catch (Exception ex) {
+                            crossSyncCb.setSelected(false);
+                            Throwable c = ex.getCause() != null ? ex.getCause() : ex;
+                            JOptionPane.showMessageDialog(SettingsPanel.this, c.getMessage(),
+                                    "Cross-Device Sync Error", JOptionPane.ERROR_MESSAGE);
+                        }
+                    }
+                }.execute();
+            });
+
+            JPanel crossBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+            crossBtns.setOpaque(false);
+            crossBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JButton crossSyncNowBtn = UiTheme.primaryButton("Sync Devices Now");
+            crossSyncNowBtn.setEnabled(cfg.crossDeviceSyncEnabled);
+            crossSyncNowBtn.addActionListener(e -> {
+                crossSyncNowBtn.setEnabled(false);
+                String orig = crossSyncNowBtn.getText();
+                crossSyncNowBtn.setText("Syncing...");
+                new SwingWorker<FirebaseSyncService.CrossDeviceSyncOutcome, Void>() {
+                    @Override protected FirebaseSyncService.CrossDeviceSyncOutcome doInBackground() throws Exception {
+                        return store.firebase.smartCrossDeviceSync(store, false);
+                    }
+                    @Override protected void done() {
+                        crossSyncNowBtn.setEnabled(true);
+                        crossSyncNowBtn.setText(orig);
+                        try {
+                            FirebaseSyncService.CrossDeviceSyncOutcome out = get();
+                            store.crossDeviceRoomInfo = out.roomInfo;
+                            store.settings.isMainDevice = out.isMainDevice;
+                            store.settings.lastCrossDeviceSyncAt = out.syncedAt;
+                            store.save();
+                            JOptionPane.showMessageDialog(SettingsPanel.this,
+                                    "pulled".equals(out.action)
+                                            ? "Pulled latest database from linked device!"
+                                            : "Pushed latest database to linked devices!");
+                            onRefreshApp.run();
+                        } catch (Exception ex) {
+                            Throwable c = ex.getCause() != null ? ex.getCause() : ex;
+                            JOptionPane.showMessageDialog(SettingsPanel.this, c.getMessage(),
+                                    "Cross-Device Sync Error", JOptionPane.ERROR_MESSAGE);
+                        }
+                    }
+                }.execute();
+            });
+
+            JButton setMainBtn = UiTheme.accentButton("Set as Main Device", UiTheme.ACCENT_INDIGO);
+            setMainBtn.addActionListener(e -> {
+                int ok = JOptionPane.showConfirmDialog(this,
+                        "Set this PC as the Main Device and push its database as the primary source for all devices signed in with "
+                                + cfg.signedInPhone + "?",
+                        "Set as Main Device", JOptionPane.YES_NO_OPTION);
+                if (ok != JOptionPane.YES_OPTION) return;
+                setMainBtn.setEnabled(false);
+                new SwingWorker<FirebaseSyncService.CrossDeviceSyncOutcome, Void>() {
+                    @Override protected FirebaseSyncService.CrossDeviceSyncOutcome doInBackground() throws Exception {
+                        return store.firebase.pushCrossDeviceSnapshot(store, true);
+                    }
+                    @Override protected void done() {
+                        setMainBtn.setEnabled(true);
+                        try {
+                            FirebaseSyncService.CrossDeviceSyncOutcome out = get();
+                            store.crossDeviceRoomInfo = out.roomInfo;
+                            store.settings.crossDeviceSyncEnabled = true;
+                            store.settings.isMainDevice = true;
+                            store.settings.lastCrossDeviceSyncAt = out.syncedAt;
+                            store.configureCrossDevicePoll();
+                            store.save();
+                            JOptionPane.showMessageDialog(SettingsPanel.this,
+                                    "This PC is now set as the Main Device and synced!");
+                            onRefreshApp.run();
+                        } catch (Exception ex) {
+                            Throwable c = ex.getCause() != null ? ex.getCause() : ex;
+                            JOptionPane.showMessageDialog(SettingsPanel.this, c.getMessage(),
+                                    "Set Main Device Error", JOptionPane.ERROR_MESSAGE);
+                        }
+                    }
+                }.execute();
+            });
+
+            crossBtns.add(crossSyncNowBtn);
+            crossBtns.add(setMainBtn);
+
+            fbCard.add(crossTop);
+            fbCard.add(Box.createVerticalStrut(4));
+            fbCard.add(crossMeta);
+            fbCard.add(Box.createVerticalStrut(6));
+            fbCard.add(crossSyncCb);
+            fbCard.add(Box.createVerticalStrut(6));
+            fbCard.add(crossBtns);
         }
         content.add(fbCard);
 
@@ -668,6 +852,9 @@ public final class SettingsPanel extends JPanel {
                 }
             }
             next.themeColorHex = themeHexF.getText().trim().isEmpty() ? store.settings.themeColorHex : themeHexF.getText().trim();
+            int tmIdx = themeModeCb.getSelectedIndex();
+            next.darkMode = tmIdx != 0;
+            next.amoledMode = tmIdx == 2;
             next.buttonRadius = shapeRadii[Math.max(0, btnShapeCb.getSelectedIndex())];
             next.recentBillsLimit = recentOpts[Math.max(0, recentLimitCb.getSelectedIndex())];
             int pIdx = prTypeCb.getSelectedIndex();

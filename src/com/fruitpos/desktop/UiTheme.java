@@ -24,6 +24,7 @@ public final class UiTheme {
     public static Color PRIMARY_HOVER = new Color(0x12, 0x65, 0x3B);
     public static Color PRIMARY_SOFT = new Color(0xE6, 0xF4, 0xEC);
     public static int buttonRadius = 10;
+    public static boolean amoled = false;
     public static final Color ACCENT_TEAL = new Color(0x0D, 0x94, 0x88);
     public static final Color ACCENT_AMBER = new Color(0xD9, 0x77, 0x06);
     public static final Color ACCENT_BLUE = new Color(0x25, 0x63, 0xEB);
@@ -35,11 +36,16 @@ public final class UiTheme {
     private UiTheme() {}
 
     public static void applyTheme(String hexColor, int btnRadius) {
+        applyTheme(hexColor, btnRadius, amoled);
+    }
+
+    public static void applyTheme(String hexColor, int btnRadius, boolean amoledMode) {
         Color base = parseHexColor(hexColor, new Color(0x16, 0x7A, 0x48));
         PRIMARY = base;
         PRIMARY_HOVER = scaleColor(base, 0.82f);
         PRIMARY_SOFT = blend(base, Color.WHITE, 0.88f);
         buttonRadius = Math.max(0, Math.min(28, btnRadius));
+        amoled = amoledMode;
     }
 
     public static Color parseHexColor(String hex, Color fallback) {
@@ -76,26 +82,52 @@ public final class UiTheme {
 
     public static String money(double v) { return MONEY.format(v); }
 
-    public static Color bg(boolean dark) { return dark ? new Color(0x0F, 0x14, 0x12) : new Color(0xF1, 0xF5, 0xF3); }
+    public static Color bg(boolean dark) {
+        if (dark && amoled) return Color.BLACK;
+        return dark ? new Color(0x0F, 0x14, 0x12) : new Color(0xF1, 0xF5, 0xF3);
+    }
     public static Color sidebarBg(boolean dark) {
+        if (dark && amoled) return Color.BLACK;
         return dark ? blend(PRIMARY, new Color(0x10, 0x15, 0x13), 0.86f) : scaleColor(PRIMARY, 0.62f);
     }
     public static Color sidebarHover(boolean dark) {
+        if (dark && amoled) return new Color(0x16, 0x16, 0x16);
         return dark ? blend(PRIMARY, new Color(0x18, 0x22, 0x1E), 0.72f) : scaleColor(PRIMARY, 0.80f);
     }
     public static Color sidebarActive(boolean dark) {
         return dark ? scaleColor(PRIMARY, 0.90f) : PRIMARY;
     }
     public static Color selectionBg(boolean dark) {
+        if (dark && amoled) return blend(PRIMARY, Color.BLACK, 0.60f);
         return dark ? blend(PRIMARY, new Color(0x18, 0x22, 0x1E), 0.55f) : blend(PRIMARY, Color.WHITE, 0.82f);
     }
     public static Color selectionFg(boolean dark) {
         return dark ? Color.WHITE : scaleColor(PRIMARY, 0.55f);
     }
-    public static Color card(boolean dark) { return dark ? new Color(0x18, 0x20, 0x1C) : Color.WHITE; }
-    public static Color cardAlt(boolean dark) { return dark ? new Color(0x1E, 0x28, 0x23) : new Color(0xF7, 0xFA, 0xF8); }
-    public static Color inputBg(boolean dark) { return dark ? new Color(0x22, 0x2D, 0x27) : Color.WHITE; }
-    public static Color border(boolean dark) { return dark ? new Color(0x2E, 0x3C, 0x34) : new Color(0xD8, 0xE2, 0xDC); }
+    public static Color card(boolean dark) {
+        if (dark && amoled) return new Color(0x09, 0x09, 0x09);
+        return dark ? new Color(0x18, 0x20, 0x1C) : Color.WHITE;
+    }
+    public static Color cardAlt(boolean dark) {
+        if (dark && amoled) return new Color(0x12, 0x12, 0x12);
+        return dark ? new Color(0x1E, 0x28, 0x23) : new Color(0xF7, 0xFA, 0xF8);
+    }
+    public static Color inputBg(boolean dark) {
+        if (dark && amoled) return new Color(0x0E, 0x0E, 0x0E);
+        return dark ? new Color(0x22, 0x2D, 0x27) : Color.WHITE;
+    }
+    public static Color border(boolean dark) {
+        if (dark && amoled) return new Color(0x28, 0x28, 0x28);
+        return dark ? new Color(0x2E, 0x3C, 0x34) : new Color(0xD8, 0xE2, 0xDC);
+    }
+    public static Color secondaryFill(boolean dark) {
+        if (dark && amoled) return new Color(0x11, 0x11, 0x11);
+        return dark ? new Color(0x23, 0x2F, 0x29) : new Color(0xF8, 0xFA, 0xF9);
+    }
+    public static Color secondaryHover(boolean dark) {
+        if (dark && amoled) return new Color(0x1E, 0x1E, 0x1E);
+        return dark ? new Color(0x2D, 0x3D, 0x35) : new Color(0xE8, 0xF0, 0xEC);
+    }
     public static Color text(boolean dark) { return dark ? new Color(0xEE, 0xF5, 0xF1) : new Color(0x16, 0x20, 0x1B); }
     public static Color muted(boolean dark) { return dark ? new Color(0x97, 0xA9, 0x9F) : new Color(0x5A, 0x6B, 0x62); }
 
@@ -221,9 +253,7 @@ public final class UiTheme {
     }
 
     public static JButton secondaryButton(String text, boolean dark) {
-        Color fill = dark ? new Color(0x23, 0x2F, 0x29) : new Color(0xF8, 0xFA, 0xF9);
-        Color hov = dark ? new Color(0x2D, 0x3D, 0x35) : new Color(0xE8, 0xF0, 0xEC);
-        return new RoundedButton(text, fill, hov, text(dark), border(dark), -1);
+        return new RoundedButton(text, secondaryFill(dark), secondaryHover(dark), text(dark), border(dark), -1);
     }
 
     public static JButton dangerButton(String text) {

@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -564,6 +565,354 @@ public final class FirebaseSyncService {
         return updatedAt;
     }
 
+    // ==================== CROSS-DEVICE SYNC (pos_phone_sync/{phoneNormalized}) ====================
+
+    public static final class LinkedDeviceInfo {
+        public final String deviceId;
+        public final String platform;
+        public final boolean isMain;
+        public final String lastSeen;
+
+        public LinkedDeviceInfo(String deviceId, String platform, boolean isMain, String lastSeen) {
+            this.deviceId = deviceId;
+            this.platform = platform;
+            this.isMain = isMain;
+            this.lastSeen = lastSeen;
+        }
+    }
+
+    public static final class CrossDeviceRoomInfo {
+        public final String phoneNormalized;
+        public final String mainDeviceId;
+        public final String mainDevicePlatform;
+        public final String updatedAt;
+        public final String updatedByDeviceId;
+        public final String updatedByPlatform;
+        public final List<LinkedDeviceInfo> linkedDevices;
+
+        public CrossDeviceRoomInfo(String phoneNormalized, String mainDeviceId, String mainDevicePlatform,
+                                   String updatedAt, String updatedByDeviceId, String updatedByPlatform,
+                                   List<LinkedDeviceInfo> linkedDevices) {
+            this.phoneNormalized = phoneNormalized;
+            this.mainDeviceId = mainDeviceId;
+            this.mainDevicePlatform = mainDevicePlatform;
+            this.updatedAt = updatedAt;
+            this.updatedByDeviceId = updatedByDeviceId;
+            this.updatedByPlatform = updatedByPlatform;
+            this.linkedDevices = linkedDevices;
+        }
+    }
+
+    public static final class CrossDeviceSyncOutcome {
+        public final String action; // pushed | pulled | up_to_date
+        public final boolean isMainDevice;
+        public final String syncedAt;
+        public final CrossDeviceRoomInfo roomInfo;
+
+        public CrossDeviceSyncOutcome(String action, boolean isMainDevice, String syncedAt, CrossDeviceRoomInfo roomInfo) {
+            this.action = action;
+            this.isMainDevice = isMainDevice;
+            this.syncedAt = syncedAt;
+            this.roomInfo = roomInfo;
+        }
+    }
+
+    private String phoneSyncBaseUrl(String phoneKey) {
+        return "https://firestore.googleapis.com/v1/projects/" + urlEnc(licenseProjectId())
+                + "/databases/(default)/documents/pos_phone_sync/" + urlEnc(phoneKey);
+    }
+
+    public CrossDeviceRoomInfo fetchCrossDeviceRoom(String phone) throws Exception {
+        String phoneKey = normalizePhoneDigits(phone);
+        if (phoneKey.isEmpty()) return null;
+        Map<String, Object> doc = getFirestoreDoc(phoneSyncBaseUrl(phoneKey), null);
+        if (doc == null) return null;
+        return parseCrossDeviceRoom(doc, phoneKey);
+    }
+
+    public CrossDeviceSyncOutcome enableCrossDeviceSync(DataStore store, boolean forceClaimMain) throws Exception {
+        if (!store.isFullAccess()) {
+            throw new IllegalStateException("Cross-Device Sync requires Full Access.");
+        }
+        String phone = store.settings.signedInPhone;
+        String phoneKey = normalizePhoneDigits(phone);
+        String normId = LicenseEngine.normalizeDeviceId(store.deviceId);
+        if (phoneKey.isEmpty()) {
+            throw new IllegalStateException("Sign in with a valid phone number first.");
+        }
+        CrossDeviceRoomInfo existing = fetchCrossDeviceRoom(phone);
+        if (forceClaimMain || existing == null || existing.mainDeviceId.isEmpty() || existing.mainDeviceId.equals(normId)) {
+            return pushCrossDeviceSnapshot(store, true);
+        }
+        return pullCrossDeviceSnapshot(store);
+    }
+
+    public CrossDeviceSyncOutcome smartCrossDeviceSync(DataStore store, boolean pullOnlyIfNewer) throws Exception {
+        if (!store.isFullAccess()) {
+            throw new IllegalStateException("Cross-Device Sync requires Full Access.");
+        }
+        String phone = store.settings.signedInPhone;
+        String phoneKey = normalizePhoneDigits(phone);
+        String normId = LicenseEngine.normalizeDeviceId(store.deviceId);
+        if (phoneKey.isEmpty()) {
+            throw new IllegalStateException("Sign in with a valid phone number first.");
+        }
+
+        CrossDeviceRoomInfo remote = fetchCrossDeviceRoom(phone);
+        if (remote == null) {
+            if (pullOnlyIfNewer) {
+                return new CrossDeviceSyncOutcome("up_to_date", store.settings.isMainDevice,
+                        store.settings.lastCrossDeviceSyncAt, null);
+            }
+            return pushCrossDeviceSnapshot(store, true);
+        }
+
+        boolean isStillMain = remote.mainDeviceId.isEmpty() || remote.mainDeviceId.equals(normId);
+        boolean updatedByOther = !remote.updatedByDeviceId.isEmpty() && !remote.updatedByDeviceId.equals(normId);
+        boolean remoteNewer = isRemoteNewerIso(remote.updatedAt, store.settings.lastCrossDeviceSyncAt);
+
+        if (updatedByOther && remoteNewer) {
+            return pullCrossDeviceSnapshot(store);
+        }
+        if (pullOnlyIfNewer) {
+            return new CrossDeviceSyncOutcome("up_to_date", isStillMain,
+                    store.settings.lastCrossDeviceSyncAt, remote);
+        }
+        return pushCrossDeviceSnapshot(store, isStillMain && store.settings.isMainDevice);
+    }
+
+    @SuppressWarnings("unchecked")
+    public CrossDeviceSyncOutcome pushCrossDeviceSnapshot(DataStore store, boolean claimMainDevice) throws Exception {
+        if (!store.isFullAccess()) {
+            throw new IllegalStateException("Cross-Device Sync requires Full Access.");
+        }
+        String phone = store.settings.signedInPhone;
+        String phoneKey = normalizePhoneDigits(phone);
+        String normId = LicenseEngine.normalizeDeviceId(store.deviceId);
+        if (phoneKey.isEmpty()) {
+            throw new IllegalStateException("Sign in with a valid phone number first.");
+        }
+
+        String baseDoc = phoneSyncBaseUrl(phoneKey);
+        Map<String, Object> existingDoc = getFirestoreDoc(baseDoc, null);
+        CrossDeviceRoomInfo existingInfo = existingDoc != null ? parseCrossDeviceRoom(existingDoc, phoneKey) : null;
+
+        String nowUtc = Instant.now().toString();
+        String effMainId = (claimMainDevice || existingInfo == null || existingInfo.mainDeviceId.isEmpty())
+                ? normId : existingInfo.mainDeviceId;
+        String effMainPlatform = effMainId.equals(normId)
+                ? "windows"
+                : (existingInfo != null && !existingInfo.mainDevicePlatform.isEmpty() ? existingInfo.mainDevicePlatform : "windows");
+
+        Map<String, Object> linkedMap = mergeLinkedDevices(
+                existingDoc != null ? existingDoc.get("linked_devices") : null,
+                normId, "windows", effMainId, nowUtc);
+
+        Map<String, Object> backup = store.exportFullBackupMap(false);
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("phone", phone.trim());
+        root.put("phone_normalized", phoneKey);
+        root.put("main_device_id", effMainId);
+        root.put("main_device_platform", effMainPlatform);
+        root.put("updated_at", nowUtc);
+        root.put("updated_by_device_id", normId);
+        root.put("updated_by_platform", "windows");
+        root.put("app_version", Models.APP_VERSION);
+        root.put("schema_version", backup.get("schema_version"));
+        root.put("shop_settings", backup.get("shop_settings"));
+        root.put("linked_devices", linkedMap);
+        patchFirestoreDoc(baseDoc, root, null);
+
+        for (String table : TABLES) {
+            Object raw = backup.get(table);
+            List<Map<String, Object>> rows = new ArrayList<>();
+            if (raw instanceof List<?>) {
+                for (Object item : (List<?>) raw) {
+                    if (item instanceof Map<?, ?>) rows.add((Map<String, Object>) item);
+                }
+            }
+            int totalChunks = rows.isEmpty() ? 0 : ((rows.size() - 1) / ROWS_PER_CHUNK) + 1;
+            String tableDocUrl = baseDoc + "/tables/" + table;
+
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("table_name", table);
+            meta.put("row_count", rows.size());
+            meta.put("chunk_count", totalChunks);
+            meta.put("updated_at", nowUtc);
+            patchFirestoreDoc(tableDocUrl, meta, null);
+
+            for (int c = 0; c < totalChunks; c++) {
+                int start = c * ROWS_PER_CHUNK;
+                int end = Math.min(rows.size(), start + ROWS_PER_CHUNK);
+                Map<String, Object> chunkDoc = new LinkedHashMap<>();
+                chunkDoc.put("index", c);
+                chunkDoc.put("rows", rows.subList(start, end));
+                patchFirestoreDoc(tableDocUrl + "/chunks/chunk_" + c, chunkDoc, null);
+            }
+
+            List<String> existingNames = listChunkDocumentIds(tableDocUrl + "/chunks", null);
+            for (String docId : existingNames) {
+                if (docId.startsWith("chunk_")) {
+                    try {
+                        int idx = Integer.parseInt(docId.substring("chunk_".length()));
+                        if (idx >= totalChunks) {
+                            deleteFirestoreDoc(tableDocUrl + "/chunks/" + docId, null);
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+        }
+
+        boolean isMain = effMainId.equals(normId);
+        store.settings.isMainDevice = isMain;
+        store.settings.lastCrossDeviceSyncAt = nowUtc;
+        store.save();
+        CrossDeviceRoomInfo info = parseCrossDeviceRoom(root, phoneKey);
+        AppLogger.get().info("CrossSync", "Pushed cross-device database snapshot",
+                "Phone: " + phoneKey + " | Main: " + isMain + " | Devices: " + info.linkedDevices.size());
+        return new CrossDeviceSyncOutcome("pushed", isMain, nowUtc, info);
+    }
+
+    @SuppressWarnings("unchecked")
+    public CrossDeviceSyncOutcome pullCrossDeviceSnapshot(DataStore store) throws Exception {
+        if (!store.isFullAccess()) {
+            throw new IllegalStateException("Cross-Device Sync requires Full Access.");
+        }
+        String phone = store.settings.signedInPhone;
+        String phoneKey = normalizePhoneDigits(phone);
+        String normId = LicenseEngine.normalizeDeviceId(store.deviceId);
+        if (phoneKey.isEmpty()) {
+            throw new IllegalStateException("Sign in with a valid phone number first.");
+        }
+
+        String baseDoc = phoneSyncBaseUrl(phoneKey);
+        Map<String, Object> accountData = getFirestoreDoc(baseDoc, null);
+        if (accountData == null) {
+            throw new IllegalStateException("No shared cross-device database found yet for phone " + phone + ".");
+        }
+
+        String remoteUpdatedAt = MiniJson.str(accountData, "updated_at", Instant.now().toString());
+        Map<String, Object> assembled = new LinkedHashMap<>();
+        assembled.put("schema_version", accountData.getOrDefault("schema_version", 6));
+        assembled.put("exported_at", remoteUpdatedAt);
+        if (accountData.get("shop_settings") instanceof Map<?, ?>) {
+            assembled.put("shop_settings", accountData.get("shop_settings"));
+        }
+
+        for (String table : TABLES) {
+            String chunksUrl = baseDoc + "/tables/" + table + "/chunks";
+            List<Map<String, Object>> chunkDocs = listFirestoreDocs(chunksUrl, null);
+            chunkDocs.sort(Comparator.comparingInt(m -> MiniJson.numInt(m, "index", 0)));
+            List<Map<String, Object>> allRows = new ArrayList<>();
+            for (Map<String, Object> cd : chunkDocs) {
+                Object rawRows = cd.get("rows");
+                if (rawRows instanceof List<?>) {
+                    for (Object r : (List<?>) rawRows) {
+                        if (r instanceof Map<?, ?>) allRows.add((Map<String, Object>) r);
+                    }
+                }
+            }
+            assembled.put(table, allRows);
+        }
+
+        CrossDeviceRoomInfo roomInfo = parseCrossDeviceRoom(accountData, phoneKey);
+        boolean isMain = roomInfo.mainDeviceId.equals(normId);
+
+        store.importFullBackupMap(assembled, true, true);
+        store.settings.isMainDevice = isMain;
+        store.settings.lastCrossDeviceSyncAt = remoteUpdatedAt;
+        store.save();
+
+        // Register this device in linked_devices without modifying updated_at or main_device_id
+        String nowUtc = Instant.now().toString();
+        Map<String, Object> updatedLinked = mergeLinkedDevices(
+                accountData.get("linked_devices"), normId, "windows", roomInfo.mainDeviceId, nowUtc);
+        try {
+            Map<String, Object> maskDoc = new LinkedHashMap<>();
+            maskDoc.put("linked_devices", updatedLinked);
+            patchFirestoreDoc(baseDoc + "?updateMask.fieldPaths=linked_devices", maskDoc, null);
+        } catch (Exception ignored) {}
+
+        CrossDeviceRoomInfo refreshed = new CrossDeviceRoomInfo(
+                phoneKey, roomInfo.mainDeviceId, roomInfo.mainDevicePlatform,
+                remoteUpdatedAt, roomInfo.updatedByDeviceId, roomInfo.updatedByPlatform,
+                parseLinkedDevices(updatedLinked, roomInfo.mainDeviceId));
+        store.notifyChanged();
+        AppLogger.get().info("CrossSync", "Pulled cross-device database snapshot",
+                "Phone: " + phoneKey + " | Main: " + roomInfo.mainDeviceId + " | Snapshot: " + remoteUpdatedAt);
+        return new CrossDeviceSyncOutcome("pulled", isMain, remoteUpdatedAt, refreshed);
+    }
+
+    private static boolean isRemoteNewerIso(String remoteIso, String localIso) {
+        if (remoteIso == null || remoteIso.trim().isEmpty()) return false;
+        if (localIso == null || localIso.trim().isEmpty()) return true;
+        try {
+            Instant r = Instant.parse(remoteIso.trim());
+            Instant l = Instant.parse(localIso.trim());
+            return r.isAfter(l.plusSeconds(1));
+        } catch (Exception e) {
+            return remoteIso.trim().compareTo(localIso.trim()) > 0;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mergeLinkedDevices(
+            Object existingRaw, String thisDeviceId, String thisPlatform, String mainDeviceId, String nowUtc) {
+        Map<String, Object> merged = new LinkedHashMap<>();
+        if (existingRaw instanceof Map<?, ?>) {
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) existingRaw).entrySet()) {
+                if (e.getValue() instanceof Map<?, ?>) {
+                    String id = String.valueOf(e.getKey());
+                    Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) e.getValue());
+                    copy.put("is_main", id.equals(mainDeviceId));
+                    merged.put(id, copy);
+                }
+            }
+        }
+        Map<String, Object> self = new LinkedHashMap<>();
+        self.put("device_id", thisDeviceId);
+        self.put("platform", thisPlatform);
+        self.put("is_main", thisDeviceId.equals(mainDeviceId));
+        self.put("last_seen", nowUtc);
+        merged.put(thisDeviceId, self);
+        return merged;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<LinkedDeviceInfo> parseLinkedDevices(Object raw, String mainDeviceId) {
+        List<LinkedDeviceInfo> list = new ArrayList<>();
+        if (raw instanceof Map<?, ?>) {
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) raw).entrySet()) {
+                if (e.getValue() instanceof Map<?, ?>) {
+                    Map<String, Object> m = (Map<String, Object>) e.getValue();
+                    String id = MiniJson.str(m, "device_id", String.valueOf(e.getKey()));
+                    String plat = MiniJson.str(m, "platform", "unknown");
+                    boolean main = id.equals(mainDeviceId) || MiniJson.bool(m, "is_main", false);
+                    String seen = MiniJson.str(m, "last_seen", "");
+                    list.add(new LinkedDeviceInfo(id, plat, main, seen));
+                }
+            }
+        }
+        list.sort((a, b) -> {
+            if (a.isMain != b.isMain) return a.isMain ? -1 : 1;
+            return b.lastSeen.compareTo(a.lastSeen);
+        });
+        return list;
+    }
+
+    private static CrossDeviceRoomInfo parseCrossDeviceRoom(Map<String, Object> doc, String phoneKey) {
+        String mainId = MiniJson.str(doc, "main_device_id", "").trim().toUpperCase();
+        return new CrossDeviceRoomInfo(
+                phoneKey,
+                mainId,
+                MiniJson.str(doc, "main_device_platform", ""),
+                MiniJson.str(doc, "updated_at", ""),
+                MiniJson.str(doc, "updated_by_device_id", "").trim().toUpperCase(),
+                MiniJson.str(doc, "updated_by_platform", ""),
+                parseLinkedDevices(doc.get("linked_devices"), mainId)
+        );
+    }
+
     // ==================== CLOUD LICENSE REGISTRY (pos_licenses/{deviceId}) ====================
 
     private String licenseProjectId() {
@@ -720,24 +1069,25 @@ public final class FirebaseSyncService {
     }
 
     private void deleteFirestoreDoc(String url, String token) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(20))
-                .header("Authorization", "Bearer " + token)
-                .DELETE()
-                .build();
-        http.send(req, HttpResponse.BodyHandlers.discarding());
+                .DELETE();
+        if (token != null && !token.isEmpty()) b.header("Authorization", "Bearer " + token);
+        http.send(b.build(), HttpResponse.BodyHandlers.discarding());
     }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> getFirestoreDoc(String url, String token) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(25))
-                .header("Authorization", "Bearer " + token)
-                .GET()
-                .build();
-        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                .GET();
+        if (token != null && !token.isEmpty()) b.header("Authorization", "Bearer " + token);
+        HttpResponse<String> res = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (res.statusCode() == 404) return null;
         Map<String, Object> root = MiniJson.parseObject(res.body());
+        if (res.statusCode() == 403) {
+            throw new IOException("Firestore permission denied (403). Publish the updated firestore.rules (pos_phone_sync) in Firebase Console.");
+        }
         if (res.statusCode() >= 400) {
             throw new IOException("Firestore error (" + res.statusCode() + "): " + extractFirebaseError(root, res.body()));
         }
@@ -754,12 +1104,11 @@ public final class FirebaseSyncService {
         String pageToken = null;
         do {
             String url = colUrl + "?pageSize=200" + (pageToken != null ? "&pageToken=" + urlEnc(pageToken) : "");
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(25))
-                    .header("Authorization", "Bearer " + token)
-                    .GET()
-                    .build();
-            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    .GET();
+            if (token != null && !token.isEmpty()) b.header("Authorization", "Bearer " + token);
+            HttpResponse<String> res = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (res.statusCode() == 404) break;
             Map<String, Object> root = MiniJson.parseObject(res.body());
             if (res.statusCode() >= 400) {
@@ -785,12 +1134,11 @@ public final class FirebaseSyncService {
     @SuppressWarnings("unchecked")
     private List<String> listChunkDocumentIds(String colUrl, String token) throws Exception {
         List<String> ids = new ArrayList<>();
-        HttpRequest req = HttpRequest.newBuilder(URI.create(colUrl + "?pageSize=200&mask.fieldPaths=index"))
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(colUrl + "?pageSize=200&mask.fieldPaths=index"))
                 .timeout(Duration.ofSeconds(20))
-                .header("Authorization", "Bearer " + token)
-                .GET()
-                .build();
-        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                .GET();
+        if (token != null && !token.isEmpty()) b.header("Authorization", "Bearer " + token);
+        HttpResponse<String> res = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (res.statusCode() == 404 || res.statusCode() >= 400) return ids;
         Map<String, Object> root = MiniJson.parseObject(res.body());
         Object docsObj = root.get("documents");

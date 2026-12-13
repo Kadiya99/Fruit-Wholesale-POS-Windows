@@ -4,6 +4,24 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.1.4_patch_01] — 2026-12-13
+
+### ✨ New Features
+- **Cross-Device Sync (Same Phone Number — 2 Android, 2 Windows, or Android + Windows)**:
+  - Added **Cross-Device Sync** in **Settings → Online Backups & Cloud Sync** (Full Access).
+  - Devices signed in with the **same phone number** automatically sync their complete POS database across Android and Windows via Firebase (`pos_phone_sync/{phone}`).
+  - First device becomes the **Main Device** automatically; linking another device pulls the Main Device's database automatically while preserving its own local USB/Wi-Fi printer and theme settings.
+  - Added **Set as Main Device** and **Sync Devices Now** buttons in Settings, plus automatic 30-second background polling for changes from other linked devices.
+- **AMOLED Pure Black Theme**:
+  - Added **AMOLED (Pure Black)** theme mode in **Settings → Appearance** and the top-bar theme toggle (**Day → Dark → AMOLED**) with `#000000` backgrounds and crisp high-contrast dark surfaces.
+
+### 🐛 Bug Fixes & Code Audit
+- Fixed `AppUpdateService.compareVersions` to accurately parse `_patch_XX` version tags (`1.1.4 < 1.1.4_patch_01 < 1.1.5`).
+- Unified top-bar secondary button styling through `UiTheme.secondaryFill/Hover` so AMOLED colors stay consistent across every screen.
+- Preserved local device license, Main Device role, and printer configuration during cross-device pulls.
+
+---
+
 ## [v1.1.4] — 2026-12-13
 
 ### ✨ New Features & UI Improvements

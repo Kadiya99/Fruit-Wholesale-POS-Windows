@@ -200,20 +200,35 @@ public final class PosDesktopTest {
         assertTrue(AppUpdateService.compareVersions("1.2.0", "1.1.9") > 0, "1.2.0 must be newer than 1.1.9");
         assertTrue(AppUpdateService.compareVersions("1.1.2", "1.1.3") < 0, "1.1.2 must be older than 1.1.3");
 
-        // v1.1.4 Theme, Recent Bills Limit & Firebase Bill-Sync Interval round-trip
+        // v1.1.4_patch_01 patch version comparison, AMOLED theme & Cross-Device Sync settings
+        assertTrue(AppUpdateService.compareVersions("1.1.4_patch_01", "1.1.4") > 0, "1.1.4_patch_01 must be newer than 1.1.4");
+        assertTrue(AppUpdateService.compareVersions("1.1.4_patch_02", "1.1.4_patch_01") > 0, "1.1.4_patch_02 must be newer than 1.1.4_patch_01");
+        assertTrue(AppUpdateService.compareVersions("1.1.5", "1.1.4_patch_01") > 0, "1.1.5 must be newer than 1.1.4_patch_01");
+        assertTrue(AppUpdateService.compareVersions("v1.1.4_patch_01", "1.1.4_patch_01") == 0, "v1.1.4_patch_01 must equal 1.1.4_patch_01");
+
+        // v1.1.4 Theme, Recent Bills Limit, AMOLED & Firebase Bill-Sync Interval round-trip
         Models.ShopSettings cfg = new Models.ShopSettings();
         cfg.themeColorHex = "#0D6EFD";
         cfg.buttonRadius = 24;
         cfg.recentBillsLimit = 10;
         cfg.firebaseSyncBillInterval = 5;
+        cfg.darkMode = true;
+        cfg.amoledMode = true;
+        cfg.crossDeviceSyncEnabled = true;
+        cfg.isMainDevice = false;
         Models.ShopSettings restored = Models.ShopSettings.fromMap(cfg.toMap());
         assertTrue("#0D6EFD".equals(restored.themeColorHex), "themeColorHex round-trip failed");
         assertTrue(restored.buttonRadius == 24, "buttonRadius round-trip failed");
         assertTrue(restored.recentBillsLimit == 10, "recentBillsLimit round-trip failed");
         assertTrue(restored.firebaseSyncBillInterval == 5, "firebaseSyncBillInterval round-trip failed");
-        UiTheme.applyTheme(restored.themeColorHex, restored.buttonRadius);
+        assertTrue(restored.amoledMode, "amoledMode round-trip failed");
+        assertTrue(restored.crossDeviceSyncEnabled, "crossDeviceSyncEnabled round-trip failed");
+        assertTrue(!restored.isMainDevice, "isMainDevice round-trip failed");
+        UiTheme.applyTheme(restored.themeColorHex, restored.buttonRadius, true);
         assertTrue(UiTheme.buttonRadius == 24, "UiTheme buttonRadius apply failed");
         assertTrue("#0D6EFD".equals(UiTheme.toHexColor(UiTheme.PRIMARY)), "UiTheme primary hex apply failed");
+        assertTrue(java.awt.Color.BLACK.equals(UiTheme.bg(true)), "AMOLED bg must be pure black");
+        assertTrue(java.awt.Color.BLACK.equals(UiTheme.sidebarBg(true)), "AMOLED sidebar must be pure black");
         assertTrue("Other Payments".equals(new Strings("en").laborPayment()), "Other Payments rename check failed");
     }
 

@@ -236,7 +236,16 @@ public final class MainFrame extends JFrame {
 
         themeBtn = (UiTheme.RoundedButton) UiTheme.secondaryButton("Night");
         themeBtn.addActionListener(e -> {
-            store.settings.darkMode = !store.settings.darkMode;
+            if (!store.settings.darkMode) {
+                store.settings.darkMode = true;
+                store.settings.amoledMode = false;
+            } else if (!store.settings.amoledMode) {
+                store.settings.darkMode = true;
+                store.settings.amoledMode = true;
+            } else {
+                store.settings.darkMode = false;
+                store.settings.amoledMode = false;
+            }
             store.updateSettings(store.settings);
         });
 
@@ -323,8 +332,8 @@ public final class MainFrame extends JFrame {
             );
         }
 
-        Color secFill = dark ? new Color(0x23, 0x2F, 0x29) : new Color(0xF8, 0xFA, 0xF9);
-        Color secHov = dark ? new Color(0x2D, 0x3D, 0x35) : new Color(0xE8, 0xF0, 0xEC);
+        Color secFill = UiTheme.secondaryFill(dark);
+        Color secHov = UiTheme.secondaryHover(dark);
         Color secFg = UiTheme.text(dark);
         Color secBrd = UiTheme.border(dark);
         for (UiTheme.RoundedButton b : new UiTheme.RoundedButton[]{logsBtn, lockBtn, themeBtn, langBtn}) {
@@ -335,7 +344,9 @@ public final class MainFrame extends JFrame {
         }
         sidebar.repaint();
         logsBtn.setText(s.navLogs());
-        themeBtn.setText(dark ? s.t("දිවා (Day)", "Day Mode") : s.t("රාත්‍රී (Night)", "Night Mode"));
+        themeBtn.setText(!dark
+                ? s.t("රාත්‍රී (Dark)", "Dark Mode")
+                : (!store.settings.amoledMode ? "AMOLED" : s.t("දිවා (Day)", "Day Mode")));
         langBtn.setText("si".equals(store.settings.language) ? "EN" : "සිංහල");
         lockBtn.setVisible(store.isFullAccess() && store.settings.appLockEnabled);
     }

@@ -38,6 +38,10 @@ public final class DataStore {
     private final List<Runnable> listeners = new ArrayList<>();
     private final java.util.Timer autoSyncTimer = new java.util.Timer("FirebaseAutoSync", true);
     private java.util.TimerTask pendingAutoSync = null;
+    private java.util.TimerTask pendingCrossPush = null;
+    private java.util.TimerTask crossPollTask = null;
+    private volatile boolean crossSyncBusy = false;
+    public volatile FirebaseSyncService.CrossDeviceRoomInfo crossDeviceRoomInfo = null;
     private int billsSinceLastFirebaseSync = 0;
 
     public DataStore(Path dataDir) {
@@ -62,13 +66,69 @@ public final class DataStore {
 
     /** Triggers debounced background Firebase sync after issuing N bills (Full Access + Auto-Sync + Signed In). */
     private synchronized void onBillIssuedForFirebaseSync() {
-        if (!isFullAccess() || !settings.firebaseAutoSyncEnabled || !firebase.isSignedIn()) return;
-        billsSinceLastFirebaseSync++;
-        int interval = Math.max(1, settings.firebaseSyncBillInterval);
-        if (billsSinceLastFirebaseSync >= interval) {
-            billsSinceLastFirebaseSync = 0;
-            scheduleFirebaseAutoSyncIfEnabled();
+        if (isFullAccess() && settings.firebaseAutoSyncEnabled && firebase.isSignedIn()) {
+            billsSinceLastFirebaseSync++;
+            int interval = Math.max(1, settings.firebaseSyncBillInterval);
+            if (billsSinceLastFirebaseSync >= interval) {
+                billsSinceLastFirebaseSync = 0;
+                scheduleFirebaseAutoSyncIfEnabled();
+            }
         }
+        scheduleCrossDevicePushIfEnabled();
+    }
+
+    /** Debounced background cross-device push (Full Access + Cross-Device Sync ON + Phone signed in). */
+    public synchronized void scheduleCrossDevicePushIfEnabled() {
+        if (!isFullAccess() || !settings.crossDeviceSyncEnabled || !isPhoneSignedIn()) return;
+        if (pendingCrossPush != null) pendingCrossPush.cancel();
+        pendingCrossPush = new java.util.TimerTask() {
+            @Override
+            public void run() {
+                if (crossSyncBusy) return;
+                crossSyncBusy = true;
+                try {
+                    FirebaseSyncService.CrossDeviceSyncOutcome out =
+                            firebase.pushCrossDeviceSnapshot(DataStore.this, settings.isMainDevice);
+                    crossDeviceRoomInfo = out.roomInfo;
+                } catch (Exception e) {
+                    AppLogger.get().warn("CrossSync", "Background cross-device push failed", e.getMessage());
+                } finally {
+                    crossSyncBusy = false;
+                }
+            }
+        };
+        autoSyncTimer.schedule(pendingCrossPush, 2500L);
+    }
+
+    /** Periodic 30s background check to pull updates pushed by other devices logged into the same phone number. */
+    public synchronized void configureCrossDevicePoll() {
+        if (crossPollTask != null) {
+            crossPollTask.cancel();
+            crossPollTask = null;
+        }
+        if (!isFullAccess() || !settings.crossDeviceSyncEnabled || !isPhoneSignedIn()) return;
+        crossPollTask = new java.util.TimerTask() {
+            @Override
+            public void run() {
+                if (crossSyncBusy) return;
+                crossSyncBusy = true;
+                try {
+                    FirebaseSyncService.CrossDeviceSyncOutcome out =
+                            firebase.smartCrossDeviceSync(DataStore.this, true);
+                    crossDeviceRoomInfo = out.roomInfo;
+                    if (out.isMainDevice != settings.isMainDevice) {
+                        settings.isMainDevice = out.isMainDevice;
+                        save();
+                        notifyChanged();
+                    }
+                } catch (Exception e) {
+                    AppLogger.get().warn("CrossSync", "Background cross-device poll skipped", e.getMessage());
+                } finally {
+                    crossSyncBusy = false;
+                }
+            }
+        };
+        autoSyncTimer.scheduleAtFixedRate(crossPollTask, 5000L, 30_000L);
     }
 
     /** Debounced background Firebase sync (Full Access + Auto-Sync enabled + Signed In). */
@@ -116,7 +176,8 @@ public final class DataStore {
             if (fruits.isEmpty()) seedDefaultFruits();
         }
         recomputeLicense();
-        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius);
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode);
+        configureCrossDevicePoll();
         AppLogger.get().info("System", "Windows POS started (v" + APP_VERSION + ")",
                 "DeviceID: " + deviceId + " | Plan: " + (isFullAccess() ? "Full Access" : "Free Tier"));
     }
@@ -170,6 +231,9 @@ public final class DataStore {
             settingsMap.remove("license_key");
             settingsMap.remove("signed_in_phone");
             settingsMap.remove("phone_sign_in_completed");
+            settingsMap.remove("cross_device_sync_enabled");
+            settingsMap.remove("is_main_device");
+            settingsMap.remove("last_cross_device_sync_at");
         }
         map.put("shop_settings", settingsMap);
 
@@ -180,14 +244,30 @@ public final class DataStore {
         return map;
     }
 
-    @SuppressWarnings("unchecked")
     public synchronized void importFullBackupMap(Map<String, Object> decoded, boolean preserveDeviceLicense) {
+        importFullBackupMap(decoded, preserveDeviceLicense, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    public synchronized void importFullBackupMap(
+            Map<String, Object> decoded, boolean preserveDeviceLicense, boolean preserveLocalHardware) {
         if (!decoded.containsKey("vendors")) {
             throw new IllegalArgumentException("Invalid Fruit POS backup JSON file.");
         }
         String prevPhone = settings.signedInPhone;
         boolean prevSignedIn = settings.phoneSignInCompleted;
         String prevLicense = settings.licenseKey;
+        boolean prevCrossSync = settings.crossDeviceSyncEnabled;
+        boolean prevIsMain = settings.isMainDevice;
+        String prevLastCross = settings.lastCrossDeviceSyncAt;
+        String prevPrType = settings.printerType;
+        String prevPrIp = settings.printerIp;
+        int prevPrPort = settings.printerPort;
+        String prevUsbName = settings.usbPrinterName;
+        String prevUsbPort = settings.usbPortPath;
+        String prevWinPr = settings.windowsPrinterName;
+        boolean prevDark = settings.darkMode;
+        boolean prevAmoled = settings.amoledMode;
 
         fruits.clear();
         vendors.clear();
@@ -298,11 +378,25 @@ public final class DataStore {
             settings.signedInPhone = prevPhone;
             settings.phoneSignInCompleted = prevSignedIn;
             settings.licenseKey = prevLicense;
+            settings.crossDeviceSyncEnabled = prevCrossSync;
+            settings.isMainDevice = prevIsMain;
+            settings.lastCrossDeviceSyncAt = prevLastCross;
+        }
+        if (preserveLocalHardware) {
+            settings.printerType = prevPrType;
+            settings.printerIp = prevPrIp;
+            settings.printerPort = prevPrPort;
+            settings.usbPrinterName = prevUsbName;
+            settings.usbPortPath = prevUsbPort;
+            settings.windowsPrinterName = prevWinPr;
+            settings.darkMode = prevDark;
+            settings.amoledMode = prevAmoled;
         }
         for (Customer c : customers) {
             reconcileCustomerBills(c);
         }
         recomputeLicense();
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode);
     }
 
     public synchronized void exportBackupToFile(Path target) throws IOException {
@@ -469,10 +563,12 @@ public final class DataStore {
             }
             updated.autoRefreshSeconds = 0;
             updated.appLockEnabled = false;
+            updated.crossDeviceSyncEnabled = false;
         }
         this.settings = updated;
-        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius);
+        UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode);
         recomputeLicense();
+        configureCrossDevicePoll();
         save();
         notifyChanged();
     }
@@ -490,12 +586,14 @@ public final class DataStore {
         fruits.add(f);
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
     }
 
     public synchronized void deleteFruit(int id) {
         fruits.removeIf(f -> f.id == id);
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
     }
 
     // -------------------- VENDORS & STOCKS --------------------
@@ -511,6 +609,7 @@ public final class DataStore {
         vendors.sort(Comparator.comparing(a -> a.name.toLowerCase()));
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
         return v;
     }
 
@@ -524,6 +623,7 @@ public final class DataStore {
         vendors.sort(Comparator.comparing(a -> a.name.toLowerCase()));
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
     }
 
     public synchronized String generateNextBatchCode(boolean purchased) {
@@ -566,6 +666,7 @@ public final class DataStore {
         batches.add(0, b);
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
         return b;
     }
 
@@ -669,6 +770,7 @@ public final class DataStore {
 
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
         return cp;
     }
 
@@ -709,6 +811,7 @@ public final class DataStore {
         laborPayments.add(0, lp);
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
         return lp;
     }
 
@@ -913,6 +1016,7 @@ public final class DataStore {
 
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
         return sr;
     }
 
@@ -1104,6 +1208,7 @@ public final class DataStore {
         settlements.add(0, st);
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
         return st;
     }
 
