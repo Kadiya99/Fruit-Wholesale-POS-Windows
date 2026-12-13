@@ -28,7 +28,7 @@ public final class ReturnsDialog extends JDialog {
         root.setBorder(new EmptyBorder(10, 12, 10, 12));
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        UiTheme.styleTabbedPane(tabs, dark);
         tabs.addTab("  " + s.returnItem() + "  ", buildReturnTab(store, initialSale, dark));
         tabs.addTab("  " + s.t("ආපසු ඉතිහාසය", "Return History") + " (" + store.saleReturns.size() + ")  ", buildHistoryTab(store, dark));
         root.add(tabs, BorderLayout.CENTER);

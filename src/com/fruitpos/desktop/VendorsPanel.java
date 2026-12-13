@@ -70,9 +70,7 @@ public final class VendorsPanel extends JPanel {
         add(topBar, BorderLayout.NORTH);
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(UiTheme.uiFont(Font.BOLD, 13));
-        tabs.setBackground(UiTheme.card(dark));
-        tabs.setForeground(UiTheme.text(dark));
+        UiTheme.styleTabbedPane(tabs, dark);
         tabs.addTab("  " + s.navVendors() + "  ", buildVendorsTab(dark, s));
         tabs.addTab("  " + s.stocks() + "  ", buildStocksTab(dark, s));
         tabs.addTab("  " + (store.isFreeTier() ? "[Pro] " : "") + s.settlementHistory() + "  ",

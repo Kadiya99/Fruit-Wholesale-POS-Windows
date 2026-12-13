@@ -102,9 +102,7 @@ public final class ReportsPanel extends JPanel {
         add(topCard, BorderLayout.NORTH);
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(UiTheme.uiFont(Font.BOLD, 13));
-        tabs.setBackground(UiTheme.card(dark));
-        tabs.setForeground(UiTheme.text(dark));
+        UiTheme.styleTabbedPane(tabs, dark);
         tabs.addTab("  " + s.t("දෛනික අලෙවි වාර්තාව", "Daily Sales") + "  ", buildDailySalesTab(dark, s));
         tabs.addTab("  " + s.t("දෛනික කොමිස්", "Commission") + "  ", buildCommissionTab(dark, s));
         tabs.addTab("  " + s.t("වෙන්ඩර් වාර්තාව", "Vendor Statement") + "  ", buildVendorStatementTab(dark, s));

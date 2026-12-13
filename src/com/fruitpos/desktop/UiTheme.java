@@ -7,6 +7,7 @@ import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.BasicComboPopup;
 import javax.swing.plaf.basic.BasicSplitPaneDivider;
 import javax.swing.plaf.basic.BasicSplitPaneUI;
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import javax.swing.plaf.basic.ComboPopup;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
@@ -373,6 +374,73 @@ public final class UiTheme {
                     l.setForeground(text(dark));
                 }
                 return l;
+            }
+        });
+    }
+
+    /** Styles JTabbedPane so tab labels & backgrounds stay crisp in Day, Dark, and AMOLED modes. */
+    public static void styleTabbedPane(JTabbedPane tabs, boolean dark) {
+        tabs.setFont(uiFont(Font.BOLD, 13));
+        tabs.setOpaque(true);
+        tabs.setBackground(bg(dark));
+        tabs.setForeground(text(dark));
+        tabs.setUI(new BasicTabbedPaneUI() {
+            @Override
+            protected void installDefaults() {
+                super.installDefaults();
+                tabInsets = new Insets(8, 14, 8, 14);
+                selectedTabPadInsets = new Insets(0, 0, 0, 0);
+                tabAreaInsets = new Insets(4, 2, 0, 2);
+                contentBorderInsets = new Insets(2, 0, 0, 0);
+            }
+
+            @Override
+            protected void paintTabBackground(Graphics g, int tabPlacement, int tabIndex,
+                                              int x, int y, int w, int h, boolean isSelected) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(isSelected ? card(dark) : cardAlt(dark));
+                g2.fillRoundRect(x + 2, y + 2, w - 4, h - 2, 10, 10);
+                if (isSelected) {
+                    g2.setColor(PRIMARY);
+                    g2.fillRect(x + 6, y + h - 3, Math.max(0, w - 12), 3);
+                }
+                g2.dispose();
+            }
+
+            @Override
+            protected void paintTabBorder(Graphics g, int tabPlacement, int tabIndex,
+                                          int x, int y, int w, int h, boolean isSelected) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(isSelected ? PRIMARY : border(dark));
+                g2.drawRoundRect(x + 2, y + 2, w - 5, h - 2, 10, 10);
+                g2.dispose();
+            }
+
+            @Override
+            protected void paintText(Graphics g, int tabPlacement, Font font, FontMetrics metrics,
+                                     int tabIndex, String title, Rectangle textRect, boolean isSelected) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g2.setFont(font);
+                g2.setColor(isSelected ? text(dark) : muted(dark));
+                g2.drawString(title, textRect.x, textRect.y + metrics.getAscent());
+                g2.dispose();
+            }
+
+            @Override
+            protected void paintContentBorder(Graphics g, int tabPlacement, int selectedIndex) {
+                int width = tabPane.getWidth();
+                int top = calculateTabAreaHeight(tabPlacement, runCount, maxTabHeight);
+                g.setColor(border(dark));
+                g.fillRect(0, top, width, 1);
+            }
+
+            @Override
+            protected void paintFocusIndicator(Graphics g, int tabPlacement, Rectangle[] rects,
+                                               int tabIndex, Rectangle iconRect, Rectangle textRect, boolean isSelected) {
+                // Clean focus — no dotted white box
             }
         });
     }
