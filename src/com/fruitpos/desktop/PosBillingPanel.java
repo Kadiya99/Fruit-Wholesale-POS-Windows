@@ -63,18 +63,21 @@ public final class PosBillingPanel extends JPanel {
         Strings s = store.strings();
         setBackground(UiTheme.bg(dark));
 
-        // Top inline quick actions (Labor Payment + Settle Credit) — Full Access Only
+        // Top inline quick actions (Non-Stock Bill + Pro Labor Payment & Settle Credit)
+        JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        topBar.setOpaque(false);
+        JButton nonStockBtn = UiTheme.secondaryButton("+ " + s.t("තොග රහිත බිල", "Non-Stock Bill"), dark);
+        nonStockBtn.addActionListener(e -> new NonStockBillDialog(SwingUtilities.getWindowAncestor(this), store).setVisible(true));
+        topBar.add(nonStockBtn);
         if (store.isFullAccess()) {
-            JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-            topBar.setOpaque(false);
             JButton laborBtn = UiTheme.accentButton("+ " + s.laborPayment(), UiTheme.ACCENT_INDIGO);
             laborBtn.addActionListener(e -> openLaborPaymentDialog());
             JButton settleBtn = UiTheme.accentButton(s.settleCredit(), UiTheme.ACCENT_TEAL);
             settleBtn.addActionListener(e -> openSettleCreditDialog());
             topBar.add(laborBtn);
             topBar.add(settleBtn);
-            add(topBar, BorderLayout.NORTH);
         }
+        add(topBar, BorderLayout.NORTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
         split.setResizeWeight(0.58);
@@ -206,7 +209,12 @@ public final class PosBillingPanel extends JPanel {
         customerFilterField = new JTextField(); UiTheme.styleField(customerFilterField, dark);
         paidField = new JTextField(); UiTheme.styleField(paidField, dark);
         notesField = new JTextField(); UiTheme.styleField(notesField, dark);
-        paymentModeCombo = new JComboBox<>(new String[]{"Cash", "Credit", "Partial"});
+        paymentModeCombo = new JComboBox<>(new String[]{
+            "Cash",
+            store.isFullAccess() ? "Bank" : "Bank (Pro)",
+            "Credit",
+            "Partial"
+        });
         UiTheme.styleCombo(paymentModeCombo, dark);
         customerCombo = new JComboBox<>();
         UiTheme.styleCombo(customerCombo, dark);
@@ -220,7 +228,13 @@ public final class PosBillingPanel extends JPanel {
         customerFilterField.getDocument().addDocumentListener(simpleDocListener(
                 () -> refreshCustomerCombo(customerFilterField.getText())));
         paymentModeCombo.addActionListener(e -> {
-            paidField.setEnabled("Partial".equals(paymentModeCombo.getSelectedItem()));
+            String sel = String.valueOf(paymentModeCombo.getSelectedItem());
+            if (sel.startsWith("Bank") && !store.isFullAccess()) {
+                paymentModeCombo.setSelectedIndex(0);
+                UiTheme.showFullAccessRequired(this, store, "Bank Payment & Bank Details", this::rebuild);
+                return;
+            }
+            paidField.setEnabled("Partial".equals(sel));
             updateGrandTotals();
         });
         customerCombo.addActionListener(e -> updateGrandTotals());
@@ -494,10 +508,23 @@ public final class PosBillingPanel extends JPanel {
             return;
         }
         String modeUi = String.valueOf(paymentModeCombo.getSelectedItem());
-        String modeDb = "Credit".equals(modeUi) ? "credit" : ("Partial".equals(modeUi) ? "partial" : "cash");
+        String modeDb;
+        if (modeUi.startsWith("Bank")) {
+            if (!store.isFullAccess()) {
+                UiTheme.showFullAccessRequired(this, store, "Bank Payment & Bank Details", this::rebuild);
+                return;
+            }
+            modeDb = "bank";
+        } else if ("Credit".equals(modeUi)) {
+            modeDb = "credit";
+        } else if ("Partial".equals(modeUi)) {
+            modeDb = "partial";
+        } else {
+            modeDb = "cash";
+        }
         CustomerOption co = (CustomerOption) customerCombo.getSelectedItem();
         Customer cust = co != null ? co.customer : null;
-        if (!"cash".equals(modeDb) && cust == null) {
+        if (("credit".equals(modeDb) || "partial".equals(modeDb)) && cust == null) {
             JOptionPane.showMessageDialog(this, "Please select a customer for Credit or Partial payment.");
             return;
         }

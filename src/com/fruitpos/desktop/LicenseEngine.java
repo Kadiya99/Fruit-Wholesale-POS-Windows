@@ -17,10 +17,13 @@ import java.util.regex.Pattern;
  */
 public final class LicenseEngine {
     public static final String SECRET_SALT = "FRUIT_WHOLESALE_POS_2026_LK_SALT_94750750651";
+    public static final String SECRET_SALT_V2 = "FWPOS_V2_PRO_94750750651_HARSHANA_SHA256_LOCK_2026";
+    private static final String V2_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     public static final String LICENSE_SMS_NUMBER = "+94750750651";
     public static final int VALIDITY_DAYS = 365;
     public static final int FREE_TRIAL_DAYS = 7;
-    private static final Pattern KEY_PATTERN = Pattern.compile("^(\\d{8})-([A-F0-9]{16})$");
+    private static final Pattern KEY_PATTERN_V1 = Pattern.compile("^(\\d{8})-([A-F0-9]{16})$");
+    private static final Pattern KEY_PATTERN_V2 = Pattern.compile("^FW2-(\\d{8})-([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-F0-9]{2})$");
     private static final DateTimeFormatter YYYYMMDD = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     public enum Status { NONE, VALID, EXPIRED, INVALID }
@@ -65,11 +68,48 @@ public final class LicenseEngine {
         }
     }
 
+    public static String computeComplexV2Body(String deviceId, String expiryYyyymmdd) {
+        try {
+            String normId = normalizeDeviceId(deviceId);
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] r1Bytes = md.digest(("V2|" + normId + "|" + expiryYyyymmdd + "|" + SECRET_SALT + "|" + SECRET_SALT_V2)
+                    .getBytes(StandardCharsets.UTF_8));
+            StringBuilder r1Hex = new StringBuilder(64);
+            for (byte b : r1Bytes) r1Hex.append(String.format("%02x", b));
+
+            md.reset();
+            byte[] r2Bytes = md.digest((SECRET_SALT_V2 + "::" + r1Hex + "::" + normId + "::" + expiryYyyymmdd)
+                    .getBytes(StandardCharsets.UTF_8));
+            StringBuilder grouped = new StringBuilder(19);
+            for (int i = 0; i < 16; i++) {
+                if (i > 0 && i % 4 == 0) grouped.append('-');
+                int idx = ((r2Bytes[i] & 0xFF) ^ (r2Bytes[i + 16] & 0xFF)) & 0x1F;
+                grouped.append(V2_ALPHABET.charAt(idx));
+            }
+
+            md.reset();
+            byte[] chkBytes = md.digest(("CHK:" + expiryYyyymmdd + ":" + grouped + ":" + SECRET_SALT_V2)
+                    .getBytes(StandardCharsets.UTF_8));
+            String chk = String.format("%02X", chkBytes[0]);
+            return grouped + "-" + chk;
+        } catch (Exception e) {
+            throw new RuntimeException("SHA-256 unavailable", e);
+        }
+    }
+
     public static String generateLicenseKey(String deviceId, LocalDate referenceDate) {
         return generateLicenseKey(deviceId, referenceDate, VALIDITY_DAYS);
     }
 
     public static String generateLicenseKey(String deviceId, LocalDate referenceDate, int durationDays) {
+        LocalDate base = referenceDate != null ? referenceDate : LocalDate.now();
+        LocalDate expiry = base.plusDays(durationDays);
+        String yyyymmdd = expiry.format(YYYYMMDD);
+        return "FW2-" + yyyymmdd + "-" + computeComplexV2Body(deviceId, yyyymmdd);
+    }
+
+    /** Legacy v1 key generator (YYYYMMDD-16HEX) retained for backward-compatibility tests. */
+    public static String generateLegacyV1LicenseKey(String deviceId, LocalDate referenceDate, int durationDays) {
         LocalDate base = referenceDate != null ? referenceDate : LocalDate.now();
         LocalDate expiry = base.plusDays(durationDays);
         String yyyymmdd = expiry.format(YYYYMMDD);
@@ -85,12 +125,26 @@ public final class LicenseEngine {
         if (normId.isEmpty()) {
             return new VerificationResult(Status.INVALID, null, 0, null);
         }
-        Matcher m = KEY_PATTERN.matcher(trimmed);
-        if (!m.matches()) {
-            return new VerificationResult(Status.INVALID, null, 0, null);
+
+        String yyyymmdd;
+        boolean sigMatches;
+        Matcher m2 = KEY_PATTERN_V2.matcher(trimmed);
+        if (m2.matches()) {
+            yyyymmdd = m2.group(1);
+            String providedBody = m2.group(2);
+            String expectedBody = computeComplexV2Body(normId, yyyymmdd);
+            sigMatches = constantTimeEquals(providedBody, expectedBody);
+        } else {
+            Matcher m1 = KEY_PATTERN_V1.matcher(trimmed);
+            if (!m1.matches()) {
+                return new VerificationResult(Status.INVALID, null, 0, null);
+            }
+            yyyymmdd = m1.group(1);
+            String providedSig = m1.group(2);
+            String expected = computeSignature(normId, yyyymmdd);
+            sigMatches = constantTimeEquals(providedSig, expected);
         }
-        String yyyymmdd = m.group(1);
-        String providedSig = m.group(2);
+
         LocalDate parsed;
         try {
             int y = Integer.parseInt(yyyymmdd.substring(0, 4));
@@ -101,8 +155,7 @@ public final class LicenseEngine {
             return new VerificationResult(Status.INVALID, null, 0, null);
         }
 
-        String expected = computeSignature(normId, yyyymmdd);
-        if (!constantTimeEquals(providedSig, expected)) {
+        if (!sigMatches) {
             return new VerificationResult(Status.INVALID, null, 0, null);
         }
 

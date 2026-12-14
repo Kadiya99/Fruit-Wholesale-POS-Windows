@@ -32,6 +32,30 @@ import java.util.List;
 public final class ReceiptPrinter {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+    public static final String BRANDING_LINE_1 = "Fruit Wholesale POS by Harshana";
+    public static final String BRANDING_LINE_2 = "Contact +94750750651";
+
+    /** Updated automatically by DataStore.recomputeLicense(). Controls Free Tier vs Full Access footer & bank details. */
+    public static volatile boolean activeIsFullAccess = true;
+
+    public static final class NonStockBillItem {
+        public final String itemName;
+        public final double quantity;
+        public final double unitPrice;
+        public final int boxCount;
+
+        public NonStockBillItem(String itemName, double quantity, double unitPrice, int boxCount) {
+            this.itemName = itemName;
+            this.quantity = quantity;
+            this.unitPrice = unitPrice;
+            this.boxCount = boxCount;
+        }
+
+        public double lineTotal() {
+            double mul = quantity > 0 ? quantity : (boxCount > 0 ? boxCount : 1);
+            return DataStore.round2(mul * unitPrice);
+        }
+    }
 
     private ReceiptPrinter() {}
 
@@ -89,6 +113,7 @@ public final class ReceiptPrinter {
     }
 
     private static String paymentModeLabel(String mode, Strings s) {
+        if ("bank".equalsIgnoreCase(mode)) return s.t("බැංකු ගෙවීම (Bank)", "Bank Transfer");
         if ("credit".equalsIgnoreCase(mode)) return s.t("ණයට (Credit)", "Credit");
         if ("partial".equalsIgnoreCase(mode)) return s.t("කොටසක් ගෙවීම (Partial)", "Partial Payment");
         return s.t("අත්පිට මුදලට (Cash)", "On Cash");
@@ -166,6 +191,80 @@ public final class ReceiptPrinter {
         }
         lines.add(Line.kv(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"),
                 paymentModeLabel(sale.paymentMode, s), bodySize, false));
+        if (activeIsFullAccess && settings.hasBankDetails()
+                && ("bank".equalsIgnoreCase(sale.paymentMode) || settings.showBankDetailsOnBill)) {
+            addBankDetails(lines, settings, s, width);
+        }
+        lines.add(Line.hr());
+        addFooter(lines, settings, width);
+        lines.add(Line.hrDouble());
+        return composeBitmap(width, settings, lines);
+    }
+
+    /** Renders a standalone Non-Stock quick bill (NO invoice number, does NOT touch inventory/sales DB). */
+    public static BufferedImage renderNonStockBillReceipt(
+            List<NonStockBillItem> items, String customerName, String notes, ShopSettings settings, Strings s) {
+        int width = settings.paperWidthMm == 58 ? 384 : 576;
+        boolean wide = width > 400;
+        int bodySize = wide ? 18 : 14;
+        int tableSize = wide ? 17 : 13;
+        List<Line> lines = new ArrayList<>();
+        addHeader(lines, settings, s, width);
+
+        lines.add(Line.hrDouble());
+        lines.add(Line.kv(
+                s.t("දිනය", "Date") + ": " + DATE_FMT.format(java.time.LocalDateTime.now()),
+                s.t("වේලාව", "Time") + ": " + TIME_FMT.format(java.time.LocalDateTime.now()),
+                bodySize, false));
+        if (customerName != null && !customerName.trim().isEmpty()) {
+            lines.add(Line.text(customerName.trim(), wide ? 24 : 18, true, true));
+        }
+        lines.add(Line.hr());
+
+        lines.add(Line.row4(
+                s.t("අයිතමය", "Item"),
+                s.t("ප්‍රමාණය", "Qty"),
+                s.t("මිල", "Price"),
+                s.t("එකතුව", "Total"),
+                tableSize, true));
+        lines.add(Line.hr());
+
+        double grandTotal = 0.0;
+        int totalBoxes = 0;
+        for (NonStockBillItem it : items) {
+            grandTotal += it.lineTotal();
+            totalBoxes += it.boxCount;
+            String nameLabel = it.itemName.trim();
+            String qtyLabel;
+            if (it.quantity > 0 && it.boxCount > 0) {
+                nameLabel = nameLabel + " (" + it.boxCount + "Bx)";
+                qtyLabel = (it.quantity == Math.floor(it.quantity))
+                        ? String.valueOf((int) it.quantity)
+                        : String.format("%.2f", it.quantity);
+            } else if (it.quantity > 0) {
+                qtyLabel = (it.quantity == Math.floor(it.quantity))
+                        ? String.valueOf((int) it.quantity)
+                        : String.format("%.2f", it.quantity);
+            } else {
+                qtyLabel = it.boxCount + "Bx";
+            }
+            lines.add(Line.row4(
+                    nameLabel,
+                    qtyLabel,
+                    String.format("%.0f", it.unitPrice),
+                    UiTheme.money(it.lineTotal()),
+                    tableSize, false));
+        }
+
+        lines.add(Line.hr());
+        if (totalBoxes > 0) {
+            lines.add(Line.kv(s.t("මුළු පෙට්ටි ගණන", "Total Boxes"), String.valueOf(totalBoxes), bodySize, false));
+        }
+        lines.add(Line.kv(s.t("මුළු එකතුව (Total)", "Grand Total"),
+                "Rs. " + UiTheme.money(grandTotal), wide ? 24 : 19, true));
+        if (notes != null && !notes.trim().isEmpty()) {
+            lines.add(Line.text(s.t("සටහන්", "Notes") + ": " + notes.trim(), tableSize, false, false));
+        }
         lines.add(Line.hr());
         addFooter(lines, settings, width);
         lines.add(Line.hrDouble());
@@ -356,16 +455,47 @@ public final class ReceiptPrinter {
         }
     }
 
+    private static void addBankDetails(List<Line> lines, ShopSettings settings, Strings s, int width) {
+        boolean wide = width > 400;
+        int sz = wide ? 16 : 13;
+        lines.add(Line.hr());
+        lines.add(Line.text(s.t("බැංකු විස්තර (Bank Details)", "BANK DETAILS"), sz, true, true));
+        if (!settings.bankName.trim().isEmpty()) {
+            lines.add(Line.kv(s.t("බැංකුව", "Bank"), settings.bankName.trim(), sz, false));
+        }
+        if (!settings.bankAccountName.trim().isEmpty()) {
+            lines.add(Line.kv(s.t("ගිණුම් හිමියා", "Account Name"), settings.bankAccountName.trim(), sz, false));
+        }
+        if (!settings.bankAccountNumber.trim().isEmpty()) {
+            lines.add(Line.kv(s.t("ගිණුම් අංකය", "Account No"), settings.bankAccountNumber.trim(), sz, true));
+        }
+        if (!settings.bankBranch.trim().isEmpty()) {
+            lines.add(Line.kv(s.t("ශාඛාව", "Branch"), settings.bankBranch.trim(), sz, false));
+        }
+    }
+
     private static void addFooter(List<Line> lines, ShopSettings settings, int width) {
+        boolean wide = width > 400;
+        int brandSize = wide ? 15 : 12;
+        if (!activeIsFullAccess) {
+            // Free Tier: remove custom shop footer, always print POS branding footer
+            lines.add(Line.text(BRANDING_LINE_1, brandSize, true, true));
+            lines.add(Line.text(BRANDING_LINE_2, brandSize, false, true));
+            return;
+        }
         String footer = settings.activeFooter().trim();
         if (footer.isEmpty()) footer = "Thank you! Come again.";
-        double scaled = width > 400 ? settings.footerFontSize : Math.max(11.0, Math.min(26.0, settings.footerFontSize * 0.8));
+        double scaled = wide ? settings.footerFontSize : Math.max(11.0, Math.min(26.0, settings.footerFontSize * 0.8));
         int fSize = (int) Math.max(12, Math.min(28, Math.round(scaled)));
         for (String l : footer.split("\\r?\\n")) {
             if (!l.trim().isEmpty()) {
                 lines.add(Line.styledText(l.trim(), fSize, settings.footerBold,
                         settings.footerItalic, settings.footerUnderline, true));
             }
+        }
+        if (settings.showBrandingFooter) {
+            lines.add(Line.text(BRANDING_LINE_1, brandSize, true, true));
+            lines.add(Line.text(BRANDING_LINE_2, brandSize, false, true));
         }
     }
 

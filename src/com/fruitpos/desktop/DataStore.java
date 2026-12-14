@@ -16,6 +16,7 @@ import java.util.*;
  */
 public final class DataStore {
     private static final DateTimeFormatter BATCH_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final DateTimeFormatter BATCH_MD = DateTimeFormatter.ofPattern("MM/dd");
 
     public final Path dataDir;
     public final Path dbFile;
@@ -159,6 +160,13 @@ public final class DataStore {
 
     public void recomputeLicense() {
         license = LicenseEngine.verify(deviceId, settings.licenseKey, LocalDate.now());
+        ReceiptPrinter.activeIsFullAccess = isFullAccess();
+    }
+
+    public synchronized void acceptUserAgreement() {
+        settings.userAgreementAccepted = true;
+        save();
+        notifyChanged();
     }
 
     public synchronized void load() {
@@ -262,6 +270,7 @@ public final class DataStore {
         }
         String prevPhone = settings.signedInPhone;
         boolean prevSignedIn = settings.phoneSignInCompleted;
+        boolean prevAgreement = settings.userAgreementAccepted;
         String prevLicense = settings.licenseKey;
         boolean prevCrossSync = settings.crossDeviceSyncEnabled;
         boolean prevIsMain = settings.isMainDevice;
@@ -387,6 +396,7 @@ public final class DataStore {
             settings.crossDeviceSyncEnabled = prevCrossSync;
             settings.isMainDevice = prevIsMain;
             settings.lastCrossDeviceSyncAt = prevLastCross;
+            if (prevAgreement) settings.userAgreementAccepted = true;
         }
         if (preserveLocalHardware) {
             settings.printerType = prevPrType;
@@ -569,6 +579,10 @@ public final class DataStore {
     }
 
     public synchronized void updateSettings(ShopSettings updated) {
+        ShopSettings prev = this.settings;
+        if (prev != null && prev.userAgreementAccepted) {
+            updated.userAgreementAccepted = true;
+        }
         if (isFreeTier()) {
             if (updated.phones.size() > 1) {
                 updated.phones = new ArrayList<>(Collections.singletonList(updated.phones.get(0)));
@@ -580,13 +594,32 @@ public final class DataStore {
             updated.amoledMode = false;
             updated.themeColorHex = "#167A48";
             updated.buttonRadius = 10;
+            updated.showBankDetailsOnBill = false;
         }
+        boolean sharedProfileChanged = prev == null
+                || !Objects.equals(prev.shopNameSi, updated.shopNameSi)
+                || !Objects.equals(prev.shopNameEn, updated.shopNameEn)
+                || !Objects.equals(prev.address, updated.address)
+                || !Objects.equals(prev.phones, updated.phones)
+                || Double.compare(prev.commissionPercent, updated.commissionPercent) != 0
+                || !Objects.equals(prev.receiptFooterSi, updated.receiptFooterSi)
+                || !Objects.equals(prev.receiptFooterEn, updated.receiptFooterEn)
+                || prev.showBrandingFooter != updated.showBrandingFooter
+                || !Objects.equals(prev.bankName, updated.bankName)
+                || !Objects.equals(prev.bankAccountName, updated.bankAccountName)
+                || !Objects.equals(prev.bankAccountNumber, updated.bankAccountNumber)
+                || !Objects.equals(prev.bankBranch, updated.bankBranch)
+                || prev.showBankDetailsOnBill != updated.showBankDetailsOnBill;
+
         this.settings = updated;
         UiTheme.applyTheme(settings.themeColorHex, settings.buttonRadius, settings.amoledMode, settings.darkMode);
         recomputeLicense();
         configureCrossDevicePoll();
         save();
         notifyChanged();
+        if (sharedProfileChanged) {
+            scheduleCrossDevicePushIfEnabled();
+        }
     }
 
     // -------------------- FRUIT CATALOG --------------------
@@ -643,12 +676,32 @@ public final class DataStore {
     }
 
     public synchronized String generateNextBatchCode(boolean purchased) {
-        String prefix = (purchased ? "PUR-" : "LOT-") + LocalDate.now().format(BATCH_DATE) + "-";
+        return generateNextBatchCode(purchased, null);
+    }
+
+    /**
+     * Generates Batch ID formatted as `VendorName-MM/DD-NN` (e.g., `UG-12/14-03`).
+     * Falls back to `PUR` / `LOT` when no vendor name is provided.
+     */
+    public synchronized String generateNextBatchCode(boolean purchased, String vendorName) {
+        String cleanVendor = vendorName == null ? "" : vendorName.trim().replaceAll("\\s+", "");
+        if (cleanVendor.length() > 14) cleanVendor = cleanVendor.substring(0, 14);
+        String tag = cleanVendor.isEmpty() ? (purchased ? "PUR" : "LOT") : cleanVendor;
+        String prefix = tag + "-" + LocalDate.now().format(BATCH_MD) + "-";
+        int maxSeq = 0;
         int count = 0;
         for (FruitBatch b : batches) {
-            if (b.batchCode.startsWith(prefix)) count++;
+            if (b.batchCode != null && b.batchCode.startsWith(prefix)) {
+                count++;
+                String tail = b.batchCode.substring(prefix.length()).trim();
+                try {
+                    int n = Integer.parseInt(tail);
+                    if (n > maxSeq) maxSeq = n;
+                } catch (Exception ignored) {}
+            }
         }
-        return prefix + String.format("%03d", count + 1);
+        int nextSeq = Math.max(maxSeq, count) + 1;
+        return prefix + String.format("%02d", nextSeq);
     }
 
     public synchronized FruitBatch addBatch(
@@ -838,6 +891,9 @@ public final class DataStore {
             List<SaleItem> items, double paidInput,
             double laborCharge, double transportCharge, double discount, String notes) {
         if (items.isEmpty()) throw new IllegalArgumentException("Bill has no items.");
+        if ("bank".equals(paymentMode) && !isFullAccess()) {
+            throw new IllegalStateException("Bank payment requires Full Access.");
+        }
 
         double effLabor = isFullAccess() ? Math.max(0.0, laborCharge) : 0.0;
         double effTransport = isFullAccess() ? Math.max(0.0, transportCharge) : 0.0;
@@ -940,7 +996,7 @@ public final class DataStore {
         List<Sale> out = new ArrayList<>();
         for (Sale s : sales) {
             if (!returnedSaleIds.contains(s.id)) out.add(s);
-            if (out.size() >= 50) break;
+            if (out.size() >= 500) break;
         }
         return out;
     }
@@ -1186,14 +1242,29 @@ public final class DataStore {
     }
 
     public synchronized VendorSettlement settleVendor(Vendor vendor, double laborCharge, double transportCharge, String notes) {
-        return settleVendor(vendor, laborCharge, transportCharge, notes, null);
+        return settleVendor(vendor, laborCharge, transportCharge, notes, null, null);
     }
 
     public synchronized VendorSettlement settleVendor(
             Vendor vendor, double laborCharge, double transportCharge, String notes, List<SaleItem> editedItems) {
+        return settleVendor(vendor, laborCharge, transportCharge, notes, editedItems, null);
+    }
+
+    public synchronized VendorSettlement settleVendor(
+            Vendor vendor, double laborCharge, double transportCharge, String notes,
+            List<SaleItem> editedItems, Set<Integer> onlyItemIds) {
         if (!isFullAccess()) throw new IllegalStateException("Vendor Settlement requires Full Access.");
-        List<SaleItem> rawItems = getRawUnsettledSaleItemsForVendor(vendor.id);
-        List<SaleReturn> rawReturns = getRawUnsettledReturnsForVendor(vendor.id);
+        List<SaleItem> allRawItems = getRawUnsettledSaleItemsForVendor(vendor.id);
+        List<SaleReturn> allRawReturns = getRawUnsettledReturnsForVendor(vendor.id);
+        boolean isSplit = onlyItemIds != null && !onlyItemIds.isEmpty();
+        List<SaleItem> rawItems = new ArrayList<>();
+        for (SaleItem si : allRawItems) {
+            if (!isSplit || onlyItemIds.contains(si.id)) rawItems.add(si);
+        }
+        List<SaleReturn> rawReturns = new ArrayList<>();
+        for (SaleReturn sr : allRawReturns) {
+            if (!isSplit || onlyItemIds.contains(sr.saleItemId)) rawReturns.add(sr);
+        }
         NettedVendorLedger netted = netVendorItemsAndReturns(rawItems, rawReturns);
         boolean useEdited = editedItems != null && !editedItems.isEmpty();
         List<SaleItem> activeItems = useEdited ? editedItems : netted.activeItems;
@@ -1258,16 +1329,38 @@ public final class DataStore {
         DailyReportSummary d = new DailyReportSummary();
         d.date = date;
         double grossSales = 0, grossComm = 0;
+        Map<Integer, Double> creditGivenByCustomer = new HashMap<>();
         for (Sale s : getSalesForDate(date)) {
             d.invoiceCount++;
             grossSales += s.totalAmount;
             grossComm += s.commissionTotal;
             if ("cash".equals(s.paymentMode)) d.cashSales += s.paidAmount;
+            else if ("bank".equals(s.paymentMode)) d.bankSales += s.paidAmount;
             else if ("partial".equals(s.paymentMode)) d.partialCashCollected += s.paidAmount;
             d.creditGiven += s.balanceAmount;
+            if (s.customerId != null && s.balanceAmount > 0.001) {
+                creditGivenByCustomer.merge(s.customerId, s.balanceAmount, Double::sum);
+            }
         }
+        Map<Integer, Double> creditPaidByCustomer = new HashMap<>();
         for (CreditPayment cp : getCreditPaymentsForDate(date)) {
             d.creditPaymentsCollected += cp.amount;
+            creditPaidByCustomer.merge(cp.customerId, cp.amount, Double::sum);
+        }
+        // v1.1.5 rule: Credit settled on the same day moves from Credit Given -> Cash Sales
+        // (and is deducted from Credit Collected so Cash in Hand is never double-counted).
+        double sameDaySettled = 0.0;
+        for (Map.Entry<Integer, Double> entry : creditGivenByCustomer.entrySet()) {
+            double paidToday = creditPaidByCustomer.getOrDefault(entry.getKey(), 0.0);
+            if (paidToday > 0.001) {
+                sameDaySettled += Math.min(entry.getValue(), paidToday);
+            }
+        }
+        if (sameDaySettled > 0.001) {
+            sameDaySettled = round2(sameDaySettled);
+            d.creditGiven = Math.max(0.0, round2(d.creditGiven - sameDaySettled));
+            d.cashSales = round2(d.cashSales + sameDaySettled);
+            d.creditPaymentsCollected = Math.max(0.0, round2(d.creditPaymentsCollected - sameDaySettled));
         }
         double commRev = 0;
         for (SaleReturn r : getSaleReturnsForDate(date)) {

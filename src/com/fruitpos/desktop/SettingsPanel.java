@@ -210,9 +210,9 @@ public final class SettingsPanel extends JPanel {
         dashCfgCard.add(dashHdr);
         dashCfgCard.add(Box.createVerticalStrut(8));
 
-        int[] recentOpts = {5, 10, 20};
+        int[] recentOpts = {5, 10, 20, 0};
         JComboBox<String> recentLimitCb = new JComboBox<>(new String[]{
-            "5 bills (Default)", "10 bills", "20 bills"
+            "5 bills (Default)", "10 bills", "20 bills", "Today's Full Bills (All today)"
         });
         UiTheme.styleCombo(recentLimitCb, dark);
         int recentIdx = 0;
@@ -244,13 +244,19 @@ public final class SettingsPanel extends JPanel {
 
         String[][] qaItems = {
             {"new_sale", s.newSale()},
+            {"non_stock_bill", s.t("තොග රහිත බිල", "Non-Stock Bill")},
             {"stock_in", s.stockIn()},
             {"settle_credit", s.settleCredit()},
+            {"other_payments", s.laborPayment()},
             {"vendor_settlement", s.vendorSettlement()},
             {"return_item", s.returnItem()},
-            {"reports", s.navReports()}
+            {"add_vendor", s.t("වෙන්ඩර් එක් කරන්න", "Add Vendor")},
+            {"add_customer", s.t("ගැනුම්කරු එක් කරන්න", "Add Customer")},
+            {"reports", s.navReports()},
+            {"settings", s.navSettings()},
+            {"sync_now", s.t("දැන් Sync", "Sync Now")}
         };
-        JPanel qaChecksPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        JPanel qaChecksPanel = new JPanel(new GridLayout(0, 3, 10, 4));
         qaChecksPanel.setOpaque(false);
         qaChecksPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         for (String[] item : qaItems) {
@@ -327,11 +333,31 @@ public final class SettingsPanel extends JPanel {
         content.add(shopCard);
         content.add(Box.createVerticalStrut(12));
 
-        // 3. Full Access Settings: Receipt Footer, Bill Logo Size, Auto-Refresh, App Lock
+        // 3. Full Access Settings: Receipt Footer, App Branding Footer, Bank Details, Bill Logo Size, Auto-Refresh, App Lock
         JTextField footerSiF = new JTextField(cfg.receiptFooterSi);
         UiTheme.styleField(footerSiF, dark);
         JTextField footerEnF = new JTextField(cfg.receiptFooterEn);
         UiTheme.styleField(footerEnF, dark);
+        JCheckBox brandingFooterCb = new JCheckBox(
+                "Show App Branding Footer (Fruit Wholesale POS by Harshana / +94750750651)",
+                cfg.showBrandingFooter);
+        brandingFooterCb.setOpaque(false);
+        brandingFooterCb.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        brandingFooterCb.setForeground(UiTheme.text(dark));
+
+        JTextField bankNameF = new JTextField(cfg.bankName);
+        UiTheme.styleField(bankNameF, dark);
+        JTextField bankAccNameF = new JTextField(cfg.bankAccountName);
+        UiTheme.styleField(bankAccNameF, dark);
+        JTextField bankAccNumF = new JTextField(cfg.bankAccountNumber);
+        UiTheme.styleField(bankAccNumF, dark);
+        JTextField bankBranchF = new JTextField(cfg.bankBranch);
+        UiTheme.styleField(bankBranchF, dark);
+        JCheckBox showBankOnBillCb = new JCheckBox("Always Print Bank Details on All Bills (Auto-printed on Bank bills)", cfg.showBankDetailsOnBill);
+        showBankOnBillCb.setOpaque(false);
+        showBankOnBillCb.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        showBankOnBillCb.setForeground(UiTheme.text(dark));
+
         JComboBox<Integer> logoScaleCb = new JComboBox<>(new Integer[]{50, 75, 100});
         UiTheme.styleCombo(logoScaleCb, dark);
         logoScaleCb.setSelectedItem(cfg.thermalLogoScale);
@@ -349,18 +375,24 @@ public final class SettingsPanel extends JPanel {
         JPanel proCard = UiTheme.cardPanel(dark);
         proCard.setLayout(new BorderLayout(0, 10));
         proCard.setAlignmentX(Component.LEFT_ALIGNMENT);
-        proCard.add(sectionHeader("Pro Features & Security", dark), BorderLayout.NORTH);
+        proCard.add(sectionHeader("Pro Features, Receipt Footer, Bank Details & Security", dark), BorderLayout.NORTH);
 
         JPanel proGrid = new JPanel(new GridLayout(0, 2, 12, 8));
         proGrid.setOpaque(false);
         if (!full) {
-            proGrid.add(styledLabel("Auto-Refresh, Receipt Footer, Bill Logo Size & PIN App Lock:", dark));
+            proGrid.add(styledLabel("Custom Footer, Bank Details, Bill Logo Size, Auto-Refresh & PIN Lock:", dark));
             JButton unlockPro = UiTheme.accentButton("[Pro] Unlock Full Access", UiTheme.ACCENT_AMBER);
-            unlockPro.addActionListener(e -> UiTheme.showFullAccessRequired(this, store, "Advanced Settings", onRefreshApp));
+            unlockPro.addActionListener(e -> UiTheme.showFullAccessRequired(this, store, "Pro Settings (Footer, Bank Details, Security)", onRefreshApp));
             proGrid.add(unlockPro);
         } else {
             proGrid.add(styledLabel("Receipt Footer (Sinhala):", dark)); proGrid.add(footerSiF);
             proGrid.add(styledLabel("Receipt Footer (English):", dark)); proGrid.add(footerEnF);
+            proGrid.add(styledLabel("App Branding Footer:", dark)); proGrid.add(brandingFooterCb);
+            proGrid.add(styledLabel("Bank Name:", dark)); proGrid.add(bankNameF);
+            proGrid.add(styledLabel("Bank Account Holder Name:", dark)); proGrid.add(bankAccNameF);
+            proGrid.add(styledLabel("Bank Account Number:", dark)); proGrid.add(bankAccNumF);
+            proGrid.add(styledLabel("Bank Branch:", dark)); proGrid.add(bankBranchF);
+            proGrid.add(styledLabel("Bank Details on Bills:", dark)); proGrid.add(showBankOnBillCb);
             proGrid.add(styledLabel("Bill Logo Size (%):", dark)); proGrid.add(logoScaleCb);
             proGrid.add(styledLabel("Auto-Refresh Interval:", dark)); proGrid.add(refreshCb);
             proGrid.add(appLockCb); proGrid.add(pinF);
@@ -864,7 +896,13 @@ public final class SettingsPanel extends JPanel {
         JLabel meta = new JLabel("Fruit Wholesale POS Desktop v" + Models.APP_VERSION + "  •  Data: " + store.dataDir);
         meta.setFont(UiTheme.uiFont(Font.PLAIN, 12));
         meta.setForeground(UiTheme.muted(dark));
-        footer.add(meta, BorderLayout.WEST);
+        JButton agreementBtn = UiTheme.secondaryButton("User Agreement", dark);
+        agreementBtn.addActionListener(e -> new UserAgreementDialog(SwingUtilities.getWindowAncestor(this), store, true).setVisible(true));
+        JPanel footLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        footLeft.setOpaque(false);
+        footLeft.add(meta);
+        footLeft.add(agreementBtn);
+        footer.add(footLeft, BorderLayout.WEST);
 
         JButton saveBtn = UiTheme.primaryButton(s.save() + " Settings");
         saveBtn.addActionListener(e -> {
@@ -885,6 +923,12 @@ public final class SettingsPanel extends JPanel {
             if (full) {
                 next.receiptFooterSi = footerSiF.getText().trim();
                 next.receiptFooterEn = footerEnF.getText().trim();
+                next.showBrandingFooter = brandingFooterCb.isSelected();
+                next.bankName = bankNameF.getText().trim();
+                next.bankAccountName = bankAccNameF.getText().trim();
+                next.bankAccountNumber = bankAccNumF.getText().trim();
+                next.bankBranch = bankBranchF.getText().trim();
+                next.showBankDetailsOnBill = showBankOnBillCb.isSelected();
                 next.thermalLogoScale = (Integer) logoScaleCb.getSelectedItem();
                 next.autoRefreshSeconds = refreshVals[Math.max(0, refreshCb.getSelectedIndex())];
                 next.appLockEnabled = appLockCb.isSelected();

@@ -89,9 +89,10 @@ public final class AppUpdateService {
     public static ReleaseInfo checkLatestRelease() throws Exception {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         HttpRequest req = HttpRequest.newBuilder(
-                        URI.create("https://api.github.com/repos/" + GITHUB_REPO + "/releases/latest"))
+                        URI.create("https://api.github.com/repos/" + GITHUB_REPO + "/releases?per_page=15"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "FruitWholesalePOS-Windows/" + Models.APP_VERSION)
                 .GET()
                 .build();
@@ -100,8 +101,37 @@ public final class AppUpdateService {
         if (res.statusCode() >= 400) {
             throw new IOException("GitHub API returned HTTP " + res.statusCode());
         }
-        Map<String, Object> root = MiniJson.parseObject(res.body());
+        Object parsed = MiniJson.parse(res.body());
+        java.util.List<Map<String, Object>> candidates = new ArrayList<>();
+        if (parsed instanceof Collection<?>) {
+            for (Object item : (Collection<?>) parsed) {
+                if (item instanceof Map<?, ?>) {
+                    Map<String, Object> m = (Map<String, Object>) item;
+                    if (MiniJson.bool(m, "draft", false)) continue;
+                    String tag = MiniJson.str(m, "tag_name", "").trim();
+                    if (!tag.isEmpty()) candidates.add(m);
+                }
+            }
+        } else if (parsed instanceof Map<?, ?>) {
+            candidates.add((Map<String, Object>) parsed);
+        }
+
+        ReleaseInfo best = null;
+        for (Map<String, Object> root : candidates) {
+            ReleaseInfo info = parseReleaseMap(root);
+            if (info == null) continue;
+            if (best == null || compareVersions(info.version, best.version) > 0) {
+                best = info;
+            }
+        }
+        if (isNewer(best)) latestAvailable = best;
+        return best;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ReleaseInfo parseReleaseMap(Map<String, Object> root) {
         String tag = MiniJson.str(root, "tag_name", "").trim();
+        if (tag.isEmpty()) return null;
         String ver = tag.replaceFirst("^[vV]", "");
         String notes = MiniJson.str(root, "body", "").trim();
         String htmlUrl = MiniJson.str(root, "html_url", "https://github.com/" + GITHUB_REPO + "/releases");
@@ -126,9 +156,7 @@ public final class AppUpdateService {
                 }
             }
         }
-        ReleaseInfo info = new ReleaseInfo(ver.isEmpty() ? tag : ver, tag, notes, htmlUrl, jarUrl, jarName, jarSize);
-        if (isNewer(info)) latestAvailable = info;
-        return info;
+        return new ReleaseInfo(ver.isEmpty() ? tag : ver, tag, notes, htmlUrl, jarUrl, jarName, jarSize);
     }
 
     public static void showUpdateDialog(Window owner, DataStore store, ReleaseInfo preloaded) {

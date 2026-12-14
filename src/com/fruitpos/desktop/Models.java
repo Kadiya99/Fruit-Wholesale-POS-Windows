@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.1.4_patch_02";
+    public static final String APP_VERSION = "1.1.5";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -302,7 +302,7 @@ public final class Models {
         public String invoiceNo = "";
         public Integer customerId;
         public String customerName = "";
-        public String paymentMode = "cash"; // cash | credit | partial
+        public String paymentMode = "cash"; // cash | bank | credit | partial
         public double laborCharge;
         public double transportCharge;
         public double discount;
@@ -614,13 +614,13 @@ public final class Models {
         public boolean amoledMode = false;
         public String themeColorHex = "#167A48";
         public int buttonRadius = 10; // 2=Square, 10=Soft, 16=Rounded, 24=Pill
-        public int recentBillsLimit = 5; // 5, 10, 20
+        public int recentBillsLimit = 5; // 5, 10, 20, or 0 = Today's Full Bills
         public int firebaseSyncBillInterval = 1; // 1, 3, 5, or custom >= 1
         public boolean crossDeviceSyncEnabled = false;
         public boolean isMainDevice = true;
         public String lastCrossDeviceSyncAt = "";
         public List<String> quickActions = new ArrayList<>(Arrays.asList(
-                "new_sale", "stock_in", "settle_credit", "vendor_settlement", "return_item", "reports"));
+                "new_sale", "non_stock_bill", "stock_in", "settle_credit", "vendor_settlement", "return_item", "reports"));
         public int autoRefreshSeconds = 0;
         public String signedInPhone = "";
         public boolean phoneSignInCompleted = false;
@@ -628,6 +628,20 @@ public final class Models {
         public boolean freeTrialUsed = false;
         public boolean firebaseAutoSyncEnabled = false;
         public String lastFirebaseSyncAt = "";
+        public boolean userAgreementAccepted = false;
+        public boolean showBrandingFooter = true;
+        public String bankName = "";
+        public String bankAccountName = "";
+        public String bankAccountNumber = "";
+        public String bankBranch = "";
+        public boolean showBankDetailsOnBill = false;
+
+        public boolean hasBankDetails() {
+            return (bankName != null && !bankName.trim().isEmpty())
+                    || (bankAccountName != null && !bankAccountName.trim().isEmpty())
+                    || (bankAccountNumber != null && !bankAccountNumber.trim().isEmpty())
+                    || (bankBranch != null && !bankBranch.trim().isEmpty());
+        }
 
         public String activeShopName() {
             return "si".equals(language) && !shopNameSi.trim().isEmpty() ? shopNameSi : shopNameEn;
@@ -690,6 +704,13 @@ public final class Models {
             m.put("free_trial_used", freeTrialUsed);
             m.put("firebase_auto_sync_enabled", firebaseAutoSyncEnabled);
             m.put("last_firebase_sync_at", lastFirebaseSyncAt);
+            m.put("user_agreement_accepted", userAgreementAccepted);
+            m.put("show_branding_footer", showBrandingFooter);
+            m.put("bank_name", bankName);
+            m.put("bank_account_name", bankAccountName);
+            m.put("bank_account_number", bankAccountNumber);
+            m.put("bank_branch", bankBranch);
+            m.put("show_bank_details_on_bill", showBankDetailsOnBill);
             return m;
         }
 
@@ -736,7 +757,9 @@ public final class Models {
             s.themeColorHex = MiniJson.str(m, "theme_color_hex", "#167A48");
             s.buttonRadius = Math.max(0, Math.min(28, MiniJson.numInt(m, "button_radius", 10)));
             int rawLimit = MiniJson.numInt(m, "recent_bills_limit", 5);
-            s.recentBillsLimit = (rawLimit == 5 || rawLimit == 10 || rawLimit == 20) ? rawLimit : (rawLimit <= 5 ? 5 : (rawLimit <= 10 ? 10 : 20));
+            s.recentBillsLimit = (rawLimit == 0 || rawLimit == 5 || rawLimit == 10 || rawLimit == 20)
+                    ? rawLimit
+                    : (rawLimit <= 5 ? 5 : (rawLimit <= 10 ? 10 : 20));
             s.firebaseSyncBillInterval = Math.max(1, Math.min(1000, MiniJson.numInt(m, "firebase_sync_bill_interval", 1)));
             s.crossDeviceSyncEnabled = MiniJson.bool(m, "cross_device_sync_enabled", false);
             s.isMainDevice = MiniJson.bool(m, "is_main_device", true);
@@ -756,6 +779,13 @@ public final class Models {
             s.freeTrialUsed = MiniJson.bool(m, "free_trial_used", false);
             s.firebaseAutoSyncEnabled = MiniJson.bool(m, "firebase_auto_sync_enabled", false);
             s.lastFirebaseSyncAt = MiniJson.str(m, "last_firebase_sync_at", "");
+            s.userAgreementAccepted = MiniJson.bool(m, "user_agreement_accepted", false);
+            s.showBrandingFooter = MiniJson.bool(m, "show_branding_footer", true);
+            s.bankName = MiniJson.str(m, "bank_name", "");
+            s.bankAccountName = MiniJson.str(m, "bank_account_name", "");
+            s.bankAccountNumber = MiniJson.str(m, "bank_account_number", "");
+            s.bankBranch = MiniJson.str(m, "bank_branch", "");
+            s.showBankDetailsOnBill = MiniJson.bool(m, "show_bank_details_on_bill", false);
             return s;
         }
     }
@@ -775,6 +805,7 @@ public final class Models {
         public int invoiceCount;
         public double totalSales;
         public double cashSales;
+        public double bankSales;
         public double partialCashCollected;
         public double creditGiven;
         public double creditPaymentsCollected;

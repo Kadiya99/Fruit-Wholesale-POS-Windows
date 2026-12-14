@@ -16,7 +16,8 @@ public final class PosDesktopTest {
         testPurchasedStockDiscountCreditSettledAndReturnedBills();
         testReceiptAndEscPosEncoding();
         testFirebaseConfigParsingAndFirestoreCodec();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (4/4)!");
+        testV115Features();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (5/5)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -24,8 +25,15 @@ public final class PosDesktopTest {
         LocalDate issued = LocalDate.of(2026, 12, 10);
         String key = LicenseEngine.generateLicenseKey(deviceId, issued);
 
-        assertTrue(key.startsWith("20271210-"), "Expected 20271210 expiry prefix, got " + key);
-        assertTrue(key.matches("^\\d{8}-[A-F0-9]{16}$"), "Invalid key format: " + key);
+        assertTrue(key.startsWith("FW2-20271210-"), "Expected FW2-20271210- v2 complex key prefix, got " + key);
+        assertTrue(key.matches("^FW2-\\d{8}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-F0-9]{2}$"),
+                "Invalid v2 complex key format: " + key);
+
+        // Backward compatibility with legacy v1 key format
+        String legacyV1 = LicenseEngine.generateLegacyV1LicenseKey(deviceId, issued, 365);
+        assertTrue(legacyV1.matches("^20271210-[A-F0-9]{16}$"), "Invalid legacy v1 key format: " + legacyV1);
+        LicenseEngine.VerificationResult legacyOk = LicenseEngine.verify(deviceId, legacyV1, issued);
+        assertTrue(legacyOk.isFullAccess() && legacyOk.daysRemaining == 365, "Legacy v1 key must remain valid");
 
         LicenseEngine.VerificationResult ok = LicenseEngine.verify(deviceId.toUpperCase(), key.toLowerCase(), issued);
         assertTrue(ok.isFullAccess() && ok.daysRemaining == 365, "Key should be valid for 365 days");
@@ -230,6 +238,68 @@ public final class PosDesktopTest {
         assertTrue(java.awt.Color.BLACK.equals(UiTheme.bg(true)), "AMOLED bg must be pure black");
         assertTrue(java.awt.Color.BLACK.equals(UiTheme.sidebarBg(true)), "AMOLED sidebar must be pure black");
         assertTrue("Other Payments".equals(new Strings("en").laborPayment()), "Other Payments rename check failed");
+    }
+
+    private static void testV115Features() throws Exception {
+        Path tmp = Files.createTempDirectory("fruit_pos_v115_test_");
+        DataStore store = new DataStore(tmp);
+        String key = LicenseEngine.generateLicenseKey(store.deviceId, LocalDate.now());
+        store.completePhoneSignIn("0750750651", key);
+
+        // 1. Batch ID format: VendorName-MM/DD-NN (e.g. UG-12/14-01, UG-12/14-02, UG-12/14-03)
+        Vendor ug = store.addVendor("UG", "0770001111", "Kandy");
+        String md = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("MM/dd"));
+        String b1Code = store.generateNextBatchCode(false, ug.name);
+        assertTrue(("UG-" + md + "-01").equals(b1Code), "Expected UG-" + md + "-01, got " + b1Code);
+        FruitBatch b1 = store.addBatch(b1Code, ug.id, "අඹ / Mango", "kg", "vendor", 0, 0, "", 50, "");
+        String b2Code = store.generateNextBatchCode(false, ug.name);
+        assertTrue(("UG-" + md + "-02").equals(b2Code), "Expected UG-" + md + "-02, got " + b2Code);
+        FruitBatch b2 = store.addBatch(b2Code, ug.id, "පේර / Guava", "kg", "vendor", 0, 0, "", 40, "");
+        String b3Code = store.generateNextBatchCode(false, ug.name);
+        assertTrue(("UG-" + md + "-03").equals(b3Code), "Expected UG-" + md + "-03, got " + b3Code);
+
+        // 2. Bank payment mode + same-day credit settlement moving Credit Given -> Cash Sales
+        Customer cust = store.addCustomer("Kasun", "0711112222", "Kasun Mart", 100000);
+        SaleItem si1 = new SaleItem();
+        si1.batchId = b1.id; si1.batchCode = b1.batchCode; si1.vendorId = ug.id; si1.vendorName = ug.name;
+        si1.fruitName = b1.fruitName; si1.weightKg = 10; si1.unitPrice = 300; si1.lineTotal = 3000;
+        si1.commissionAmount = 300; si1.vendorAmount = 2700;
+        store.completeSale(cust, "Walk-in", "credit", Collections.singletonList(si1), 0, 0, 0, 0, "");
+
+        SaleItem si2 = new SaleItem();
+        si2.batchId = b2.id; si2.batchCode = b2.batchCode; si2.vendorId = ug.id; si2.vendorName = ug.name;
+        si2.fruitName = b2.fruitName; si2.weightKg = 10; si2.unitPrice = 400; si2.lineTotal = 4000;
+        si2.commissionAmount = 400; si2.vendorAmount = 3600;
+        Sale bankSale = store.completeSale(cust, "Walk-in", "bank", Collections.singletonList(si2), 4000, 0, 0, 0, "");
+        assertTrue("bank".equals(bankSale.paymentMode) && bankSale.balanceAmount == 0.0, "Bank sale must have 0 balance");
+
+        // Settle Rs. 3000 credit on SAME DAY -> Credit Given drops to 0, Cash Sales becomes 3000, Cash in Hand = 3000 (not 6000!)
+        store.recordCreditPayment(cust, 3000, "Same day");
+        DailyReportSummary d = store.getDailySummary(LocalDate.now());
+        assertTrue(Math.abs(d.bankSales - 4000.0) < 0.01, "Expected bankSales=4000, got " + d.bankSales);
+        assertTrue(Math.abs(d.creditGiven) < 0.01, "Same-day settled credit must be removed from Credit Given, got " + d.creditGiven);
+        assertTrue(Math.abs(d.cashSales - 3000.0) < 0.01, "Same-day settled credit must be added to Cash Sales, got " + d.cashSales);
+        assertTrue(Math.abs(d.totalCashInHand() - 3000.0) < 0.01, "Cash in hand must not double-count, got " + d.totalCashInHand());
+
+        // 3. Split Vendor Settlement: settle ONLY si1, leave si2 unsettled!
+        List<SaleItem> beforeSplit = store.getUnsettledSaleItemsForVendor(ug.id);
+        assertTrue(beforeSplit.size() == 2, "Expected 2 unsettled items before split");
+        VendorSettlement split1 = store.settleVendor(ug, 0, 0, "Split 1", null, Collections.singleton(beforeSplit.get(0).id));
+        assertTrue(split1.items.size() == 1, "Split 1 should have 1 item");
+        List<SaleItem> afterSplit = store.getUnsettledSaleItemsForVendor(ug.id);
+        assertTrue(afterSplit.size() == 1, "Remaining unsettled item must stay unsettled after split");
+
+        // 4. Non-Stock Bill rendering (no DB side effects)
+        int salesBefore = store.sales.size();
+        BufferedImage nsImg = ReceiptPrinter.renderNonStockBillReceipt(
+                Collections.singletonList(new ReceiptPrinter.NonStockBillItem("Mango Special", 5, 450, 2)),
+                "Guest Buyer", "", store.settings, store.strings());
+        assertTrue(nsImg.getWidth() == 576 && nsImg.getHeight() > 100, "Non-stock bill image expected");
+        assertTrue(store.sales.size() == salesBefore, "Non-stock bill must not touch sales DB");
+
+        // 5. Patch version comparison (patch_02 -> patch_03 -> 1.1.5)
+        assertTrue(AppUpdateService.compareVersions("1.1.4_patch_03", "1.1.4_patch_02") > 0, "patch_03 > patch_02");
+        assertTrue(AppUpdateService.compareVersions("1.1.5", "1.1.4_patch_03") > 0, "1.1.5 > patch_03");
     }
 
     private static void assertTrue(boolean cond, String msg) {

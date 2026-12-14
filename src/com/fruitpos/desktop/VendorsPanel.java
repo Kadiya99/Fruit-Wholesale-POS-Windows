@@ -512,7 +512,16 @@ public final class VendorsPanel extends JPanel {
         vendorRow.add(addVendorInlineBtn, BorderLayout.EAST);
 
         JTextField supplierF = new JTextField(isEdit ? existing.supplierName : "");
-        JTextField batchF = new JTextField(isEdit ? existing.batchCode : store.generateNextBatchCode(purchased));
+        String initVendorName = (selIdx >= 0 && selIdx < store.vendors.size()) ? store.vendors.get(selIdx).name : null;
+        JTextField batchF = new JTextField(isEdit ? existing.batchCode : store.generateNextBatchCode(purchased, initVendorName));
+        if (!isEdit) {
+            vendorCb.addActionListener(e -> {
+                int idx = vendorCb.getSelectedIndex();
+                if (idx >= 0 && idx < store.vendors.size()) {
+                    batchF.setText(store.generateNextBatchCode(purchased, store.vendors.get(idx).name));
+                }
+            });
+        }
         JComboBox<String> fruitCb = new JComboBox<>();
         fruitCb.setEditable(true);
         Runnable reloadFruits = () -> {
@@ -675,23 +684,40 @@ public final class VendorsPanel extends JPanel {
         List<SaleItem> unsettledItems = store.getUnsettledSaleItemsForVendor(sum.vendor.id);
         double commPct = store.settings.commissionPercent;
 
+        // Map each unsettled item's batch to its stock received date (yyyy-MM-dd) for Split by Stock Date
+        Map<Integer, String> itemDateById = new HashMap<>();
+        LinkedHashSet<String> dateSet = new LinkedHashSet<>();
+        for (SaleItem it : unsettledItems) {
+            FruitBatch b = store.findBatch(it.batchId);
+            String dStr = (b != null && b.receivedAt != null && b.receivedAt.length() >= 10)
+                    ? b.receivedAt.substring(0, 10)
+                    : java.time.LocalDate.now().toString();
+            itemDateById.put(it.id, dStr);
+            dateSet.add(dStr);
+        }
+        List<String> stockDates = new ArrayList<>(dateSet);
+        stockDates.sort(Comparator.reverseOrder());
+
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
                 s.vendorSettlement() + " — " + sum.vendor.name, Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(680, 560);
+        dlg.setSize(760, 620);
         dlg.setLocationRelativeTo(this);
-        JPanel root = new JPanel(new BorderLayout(0, 12));
+        JPanel root = new JPanel(new BorderLayout(0, 10));
         root.setBackground(UiTheme.bg(dark));
         root.setBorder(new EmptyBorder(16, 18, 14, 18));
 
-        // Top mode selector: Keep Current vs Edit Settlement
-        JPanel top = new JPanel(new BorderLayout(8, 8));
+        // Top mode selector: Keep Current vs Edit Settlement + Split Vendor Bill (All / By Date / Custom Stock)
+        JPanel top = new JPanel();
         top.setOpaque(false);
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
         JLabel hdr = new JLabel(s.vendorSettlement() + " — " + sum.vendor.displayNameWithArea());
         hdr.setFont(UiTheme.uiFont(Font.BOLD, 16));
         hdr.setForeground(UiTheme.text(dark));
+        hdr.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JPanel modeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        JPanel modeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
         modeRow.setOpaque(false);
+        modeRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         JRadioButton keepRb = new JRadioButton(s.t("පවතින අගයන් තබන්න (Keep Current)", "Keep Current"), true);
         JRadioButton editRb = new JRadioButton(s.t("සංස්කරණය කරන්න (Edit Stock, Price & Commission)", "Edit (Stock, Stock Price & Commission)"), false);
         keepRb.setOpaque(false); editRb.setOpaque(false);
@@ -701,21 +727,52 @@ public final class VendorsPanel extends JPanel {
         bg.add(keepRb); bg.add(editRb);
         modeRow.add(keepRb); modeRow.add(editRb);
 
-        top.add(hdr, BorderLayout.NORTH);
-        top.add(modeRow, BorderLayout.SOUTH);
+        JPanel splitRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        splitRow.setOpaque(false);
+        splitRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel splitLbl = new JLabel(s.t("බිල බෙදීම (Split Bill):", "Split Vendor Bill:"));
+        splitLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        splitLbl.setForeground(UiTheme.muted(dark));
+        JComboBox<String> splitModeCb = new JComboBox<>(new String[]{
+            s.t("සියලුම නොපියවූ තොග (All)", "All Unsettled Stock"),
+            s.t("දිනය අනුව බෙදන්න (By Stock Date)", "Split by Stock Date"),
+            s.t("අභිරුචි තොග තෝරන්න (Custom Stock)", "Custom Stock Selection")
+        });
+        UiTheme.styleCombo(splitModeCb, dark);
+        JComboBox<String> dateFilterCb = new JComboBox<>(stockDates.toArray(new String[0]));
+        UiTheme.styleCombo(dateFilterCb, dark);
+        dateFilterCb.setVisible(false);
+        JLabel splitHintLbl = new JLabel("");
+        splitHintLbl.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        splitHintLbl.setForeground(UiTheme.ACCENT_AMBER);
+        splitRow.add(splitLbl);
+        splitRow.add(splitModeCb);
+        splitRow.add(dateFilterCb);
+        splitRow.add(splitHintLbl);
+
+        top.add(hdr);
+        top.add(Box.createVerticalStrut(4));
+        top.add(modeRow);
+        top.add(splitRow);
         root.add(top, BorderLayout.NORTH);
 
-        // Editable items table (enabled only when Edit mode is selected)
-        String[] itemCols = {"Item (Batch)", "Stock (Kg/Box)", "Stock Price (Rs.)", "Commission (Rs.)", "Line Total (Rs.)"};
+        // Table: col 0 = Include checkbox, col 1 = Item (Batch + Date), col 2 = Stock, col 3 = Price, col 4 = Comm, col 5 = Total
+        String[] itemCols = {"✓", "Item (Batch • Stock Date)", "Stock (Kg/Box)", "Stock Price (Rs.)", "Commission (Rs.)", "Line Total (Rs.)"};
         DefaultTableModel tm = new DefaultTableModel(itemCols, 0) {
+            @Override public Class<?> getColumnClass(int col) {
+                return col == 0 ? Boolean.class : String.class;
+            }
             @Override public boolean isCellEditable(int row, int col) {
-                return editRb.isSelected() && (col == 1 || col == 2 || col == 3);
+                if (col == 0) return splitModeCb.getSelectedIndex() == 2;
+                return editRb.isSelected() && (col == 2 || col == 3 || col == 4);
             }
         };
         for (SaleItem it : unsettledItems) {
             double qty = it.pricedByBox ? it.crates : it.weightKg;
+            String dStr = itemDateById.getOrDefault(it.id, "");
             tm.addRow(new Object[]{
-                Models.resolveFruitForLang(it.fruitName, store.settings.language) + " (" + it.batchCode + ")",
+                Boolean.TRUE,
+                Models.resolveFruitForLang(it.fruitName, store.settings.language) + " (" + it.batchCode + " • " + dStr + ")",
                 it.pricedByBox ? String.valueOf(it.crates) : String.format("%.1f", qty),
                 String.format("%.2f", it.unitPrice),
                 String.format("%.2f", it.commissionAmount),
@@ -723,10 +780,11 @@ public final class VendorsPanel extends JPanel {
             });
         }
         JTable itemTable = new JTable(tm);
-        UiTheme.styleTable(itemTable, dark, 1, 2, 3, 4);
+        UiTheme.styleTable(itemTable, dark, 2, 3, 4, 5);
+        itemTable.getColumnModel().getColumn(0).setMaxWidth(42);
         itemTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         JScrollPane tableScroll = UiTheme.styledScroll(itemTable, dark);
-        tableScroll.setPreferredSize(new Dimension(620, 180));
+        tableScroll.setPreferredSize(new Dimension(700, 195));
 
         JLabel grossVal = new JLabel("Rs. " + UiTheme.money(sum.unsettledGrossSales));
         JLabel commVal = new JLabel("- Rs. " + UiTheme.money(sum.unsettledCommission));
@@ -749,17 +807,28 @@ public final class VendorsPanel extends JPanel {
             double l = 0, t = 0;
             try { l = Math.max(0, Double.parseDouble(laborF.getText().trim())); } catch (Exception ignored) {}
             try { t = Math.max(0, Double.parseDouble(transF.getText().trim())); } catch (Exception ignored) {}
+
+            int selectedCount = 0;
+            for (int r = 0; r < tm.getRowCount(); r++) {
+                if (Boolean.TRUE.equals(tm.getValueAt(r, 0))) selectedCount++;
+            }
+            boolean isPartialSplit = selectedCount < tm.getRowCount();
+            splitHintLbl.setText(isPartialSplit
+                    ? ("Selected " + selectedCount + "/" + tm.getRowCount() + " (rest stays unsettled)")
+                    : (tm.getRowCount() + " items"));
+
             double effGross = sum.unsettledGrossSales;
             double effComm = sum.unsettledCommission;
             double effShare = sum.unsettledPayable;
-            if (editRb.isSelected() && !unsettledItems.isEmpty()) {
+            if (editRb.isSelected() || isPartialSplit) {
                 effGross = 0;
                 effComm = 0;
                 for (int r = 0; r < tm.getRowCount(); r++) {
+                    if (!Boolean.TRUE.equals(tm.getValueAt(r, 0))) continue;
                     double q = 0, p = 0, c = 0;
-                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 1)).trim())); } catch (Exception ignored) {}
-                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 2)).trim())); } catch (Exception ignored) {}
-                    try { c = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 3)).trim())); } catch (Exception ignored) {}
+                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 2)).trim())); } catch (Exception ignored) {}
+                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 3)).trim())); } catch (Exception ignored) {}
+                    try { c = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 4)).trim())); } catch (Exception ignored) {}
                     double line = DataStore.round2(q * p);
                     effGross += line;
                     effComm += Math.min(c, line);
@@ -773,22 +842,53 @@ public final class VendorsPanel extends JPanel {
             netVal.setText("Rs. " + UiTheme.money(net));
         };
 
+        Runnable applySplitFilter = () -> {
+            int mode = splitModeCb.getSelectedIndex();
+            dateFilterCb.setVisible(mode == 1);
+            updating[0] = true;
+            try {
+                if (mode == 0) {
+                    for (int r = 0; r < tm.getRowCount(); r++) tm.setValueAt(Boolean.TRUE, r, 0);
+                } else if (mode == 1) {
+                    String selDate = dateFilterCb.getSelectedItem() == null ? "" : String.valueOf(dateFilterCb.getSelectedItem());
+                    for (int r = 0; r < unsettledItems.size(); r++) {
+                        String dStr = itemDateById.getOrDefault(unsettledItems.get(r).id, "");
+                        tm.setValueAt(selDate.equals(dStr), r, 0);
+                    }
+                }
+            } finally {
+                updating[0] = false;
+            }
+            tableScroll.setVisible(editRb.isSelected() || mode != 0);
+            recompute.run();
+            dlg.revalidate();
+            dlg.repaint();
+        };
+
+        splitModeCb.addActionListener(e -> applySplitFilter.run());
+        dateFilterCb.addActionListener(e -> applySplitFilter.run());
+
         tm.addTableModelListener(ev -> {
-            if (updating[0] || !editRb.isSelected()) return;
+            if (updating[0]) return;
             int row = ev.getFirstRow();
             int col = ev.getColumn();
-            if (row >= 0 && row < tm.getRowCount() && (col == 1 || col == 2 || col == 3)) {
+            if (col == 0) {
+                recompute.run();
+                return;
+            }
+            if (!editRb.isSelected()) return;
+            if (row >= 0 && row < tm.getRowCount() && (col == 2 || col == 3 || col == 4)) {
                 updating[0] = true;
                 try {
                     double q = 0, p = 0;
-                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(row, 1)).trim())); } catch (Exception ignored) {}
-                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(row, 2)).trim())); } catch (Exception ignored) {}
+                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(row, 2)).trim())); } catch (Exception ignored) {}
+                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(row, 3)).trim())); } catch (Exception ignored) {}
                     double line = DataStore.round2(q * p);
-                    if (col == 1 || col == 2) {
+                    if (col == 2 || col == 3) {
                         double autoC = DataStore.round2(line * commPct / 100.0);
-                        tm.setValueAt(String.format("%.2f", autoC), row, 3);
+                        tm.setValueAt(String.format("%.2f", autoC), row, 4);
                     }
-                    tm.setValueAt(UiTheme.money(line), row, 4);
+                    tm.setValueAt(UiTheme.money(line), row, 5);
                 } finally {
                     updating[0] = false;
                 }
@@ -803,7 +903,7 @@ public final class VendorsPanel extends JPanel {
         };
         laborF.getDocument().addDocumentListener(dl);
         transF.getDocument().addDocumentListener(dl);
-        keepRb.addActionListener(e -> { tableScroll.setVisible(false); recompute.run(); dlg.revalidate(); });
+        keepRb.addActionListener(e -> { tableScroll.setVisible(splitModeCb.getSelectedIndex() != 0); recompute.run(); dlg.revalidate(); });
         editRb.addActionListener(e -> { tableScroll.setVisible(true); recompute.run(); dlg.revalidate(); });
         tableScroll.setVisible(false);
 
@@ -837,6 +937,17 @@ public final class VendorsPanel extends JPanel {
         JButton confirmBtn = UiTheme.primaryButton(s.confirm());
         confirmBtn.addActionListener(e -> {
             if (itemTable.isEditing()) itemTable.getCellEditor().stopCellEditing();
+            Set<Integer> selectedIds = new LinkedHashSet<>();
+            for (int r = 0; r < unsettledItems.size(); r++) {
+                if (Boolean.TRUE.equals(tm.getValueAt(r, 0))) {
+                    selectedIds.add(unsettledItems.get(r).id);
+                }
+            }
+            if (selectedIds.isEmpty()) {
+                JOptionPane.showMessageDialog(dlg, "Select at least one stock item to settle.");
+                return;
+            }
+            boolean isSplit = selectedIds.size() < unsettledItems.size();
             double l = 0, t = 0;
             try { l = Math.max(0, Double.parseDouble(laborF.getText().trim())); } catch (Exception ignored) {}
             try { t = Math.max(0, Double.parseDouble(transF.getText().trim())); } catch (Exception ignored) {}
@@ -844,11 +955,12 @@ public final class VendorsPanel extends JPanel {
             if (editRb.isSelected() && !unsettledItems.isEmpty()) {
                 editedList = new ArrayList<>();
                 for (int r = 0; r < unsettledItems.size(); r++) {
+                    if (!Boolean.TRUE.equals(tm.getValueAt(r, 0))) continue;
                     SaleItem orig = unsettledItems.get(r);
                     double q = 0, p = 0, c = 0;
-                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 1)).trim())); } catch (Exception ignored) {}
-                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 2)).trim())); } catch (Exception ignored) {}
-                    try { c = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 3)).trim())); } catch (Exception ignored) {}
+                    try { q = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 2)).trim())); } catch (Exception ignored) {}
+                    try { p = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 3)).trim())); } catch (Exception ignored) {}
+                    try { c = Math.max(0, Double.parseDouble(String.valueOf(tm.getValueAt(r, 4)).trim())); } catch (Exception ignored) {}
                     double line = DataStore.round2(q * p);
                     double effC = DataStore.round2(Math.min(c, line));
                     SaleItem ed = new SaleItem();
@@ -869,7 +981,8 @@ public final class VendorsPanel extends JPanel {
                     editedList.add(ed);
                 }
             }
-            VendorSettlement st = store.settleVendor(sum.vendor, l, t, notesF.getText().trim(), editedList);
+            VendorSettlement st = store.settleVendor(
+                    sum.vendor, l, t, notesF.getText().trim(), editedList, isSplit ? selectedIds : null);
             dlg.dispose();
             ReceiptPrinter.showPreviewDialog(this, store,
                     ReceiptPrinter.renderSettlementReceipt(st, store.settings, s), st.settlementNo);
@@ -878,6 +991,7 @@ public final class VendorsPanel extends JPanel {
         foot.add(confirmBtn);
         root.add(foot, BorderLayout.SOUTH);
 
+        recompute.run();
         dlg.setContentPane(root);
         dlg.setVisible(true);
     }

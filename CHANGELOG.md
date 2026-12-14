@@ -4,6 +4,35 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.1.5] — 2026-12-14
+
+### ✨ New Features & Improvements
+- **Split Vendor Bill in Vendor Settlement**:
+  - Split any vendor settlement by **All Unsettled Stock**, **Stock Date**, or **Custom Stock Selection** checkboxes, leaving unselected items unsettled for a separate bill (compatible with **Keep Current / Edit**).
+- **Non-Stock Bill Print Option**:
+  - Added **Non-Stock Quick Bill** dialog (from POS Billing & Dashboard Quick Actions) with editable **Item Name**, **Quantity**, **Price**, and **Box Count** rows — prints directly with **no invoice number** and zero impact on stock or sales records.
+- **Bank Payment Mode & Bank Details (Full Access Only)**:
+  - Added **Bank** payment mode in POS Billing (Full Access only), **Bank Sales** row & brief history in Daily Sales Reports, and **Bank Details** settings (`Bank Name`, `Account Holder`, `Account Number`, `Branch`, `Always Print on Bills`).
+- **First-Launch User Agreement Dialog**:
+  - Added mandatory **User Agreement & Terms of Use** confirmation dialog on first launch, plus a **User Agreement** viewer button in Settings.
+- **Recent Bills: Today's Full Bills Mode**:
+  - Added a one-click **Today Full** toggle in Dashboard Recent Bills and a **Today's Full Bills** option in Settings (`5 / 10 / 20 / Today's Full Bills`).
+- **Smart Batch ID Format (`VendorName-MM/DD-NN`)**:
+  - Stock In auto-generates Batch IDs as `VendorName-MM/DD-NN` (e.g., `UG-12/14-03`) and auto-updates when switching or adding a Vendor.
+- **Expanded Quick Actions Edit Mode**:
+  - Expanded customizable Dashboard Quick Actions in Settings to 12 options (adding **Non-Stock Bill**, **Other Payments**, **Add Vendor**, **Add Customer**, **Settings**, and **Sync Now**).
+- **Receipt Footer Rules (Free Tier vs Full Access)**:
+  - Custom receipt footer is now strictly **Full Access only**; **Free Tier** bills always print `Fruit Wholesale POS by Harshana` / `Contact +94750750651`. **Full Access** users can toggle this branding footer on/off in Settings.
+- **Complex v2 Offline License Keys**:
+  - Upgraded `LicenseEngine` to high-entropy **v2 keys** (`FW2-YYYYMMDD-XXXX-XXXX-XXXX-XXXX-CC`) with full backward compatibility for existing v1 keys.
+
+### 🐛 Bug Fixes
+- **Same-Day Credit Settlement Accounting**: Credit given and settled on the same day now moves automatically from **Credit Given** into **Cash Sales** without double-counting **Cash in Hand**.
+- **2nd Phone Number Cross-Device Sync Fix**: Shop profile changes (including multiple phone numbers, bank details, and footers) now sync reliably between Android and Windows via Cross-Device Sync.
+- **GitHub Patch Update Checker Fix**: Switched updater from `/releases/latest` to `/releases?per_page=15` with `Cache-Control: no-cache` so patch releases (e.g. `v1.1.4_patch_02` → `v1.1.4_patch_03` → `v1.1.5`) are always detected.
+
+---
+
 ## [v1.1.4_patch_02] — 2026-12-13
 
 ### ✨ New Features & Improvements
@@ -23,6 +52,8 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
   - Added an **Open GitHub Releases** button directly inside **Check for Updates** (and `.exe` update download support).
 - **Themes Exclusive to Full Access**:
   - All Theme options (**Day / Dark / AMOLED**, **Theme Colors**, and **Button Shapes**) are now strictly restricted to **Full Access** users.
+- **Security Policy (`SECURITY.md`)**:
+  - Added official `SECURITY.md` documenting supported versions, responsible vulnerability reporting, offline storage, Firebase OAuth/PKCE isolation, and workstation PIN protection.
 
 ---
 

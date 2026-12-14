@@ -132,6 +132,7 @@ public final class ReportsPanel extends JPanel {
             {"Total Invoices", String.valueOf(d.invoiceCount)},
             {"Today's Sales", "Rs. " + UiTheme.money(d.totalSales)},
             {"Cash Sales", "Rs. " + UiTheme.money(d.cashSales + d.partialCashCollected)},
+            {"Bank Sales", "Rs. " + UiTheme.money(d.bankSales)},
             {"Credit Given", "Rs. " + UiTheme.money(d.creditGiven)},
             {"Credit Collected", "Rs. " + UiTheme.money(d.creditPaymentsCollected)},
             {"Today's Returns", "Rs. " + UiTheme.money(d.totalReturns)},
@@ -179,6 +180,15 @@ public final class ReportsPanel extends JPanel {
                 break;
             case 3:
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
+                    if ("bank".equals(sl.paymentMode)) {
+                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                                + sl.customerName + " (BANK): Rs. " + UiTheme.money(sl.paidAmount));
+                    }
+                }
+                lines.add("Total Bank Sales: Rs. " + UiTheme.money(d.bankSales));
+                break;
+            case 4:
+                for (Sale sl : store.getSalesForDate(selectedDate)) {
                     if (sl.balanceAmount > 0.001) {
                         lines.add(sl.invoiceNo + " " + sl.customerName + " | Given: Rs. " + UiTheme.money(sl.balanceAmount)
                                 + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
@@ -186,14 +196,14 @@ public final class ReportsPanel extends JPanel {
                 }
                 lines.add("Total: Rs. " + UiTheme.money(d.creditGiven));
                 break;
-            case 4:
+            case 5:
                 for (CreditPayment cp : store.getCreditPaymentsForDate(selectedDate)) {
                     lines.add(cp.receiptNo + " [" + TIME_FMT.format(Models.parseIso(cp.paidAt)) + "] "
                             + cp.customerName + ": Rs. " + UiTheme.money(cp.amount));
                 }
                 lines.add("Total: Rs. " + UiTheme.money(d.creditPaymentsCollected));
                 break;
-            case 5:
+            case 6:
                 for (SaleReturn r : store.getSaleReturnsForDate(selectedDate)) {
                     lines.add(r.returnNo + " (" + r.invoiceNo + ") "
                             + Models.resolveFruitForLang(r.fruitName, store.settings.language)
@@ -201,7 +211,7 @@ public final class ReportsPanel extends JPanel {
                 }
                 lines.add("Total: Rs. " + UiTheme.money(d.totalReturns));
                 break;
-            case 6:
+            case 7:
                 for (LaborPayment lp : store.getLaborPaymentsForDate(selectedDate)) {
                     lines.add(lp.voucherNo + " [" + TIME_FMT.format(Models.parseIso(lp.paidAt)) + "] "
                             + lp.workerName + ": Rs. " + UiTheme.money(lp.amount));
@@ -225,6 +235,7 @@ public final class ReportsPanel extends JPanel {
                 "Total Invoices: " + d.invoiceCount,
                 "Total Sales: Rs. " + UiTheme.money(d.totalSales),
                 "Cash Sales: Rs. " + UiTheme.money(d.cashSales + d.partialCashCollected),
+                "Bank Sales: Rs. " + UiTheme.money(d.bankSales),
                 "Credit Given: Rs. " + UiTheme.money(d.creditGiven),
                 "Credit Collected: Rs. " + UiTheme.money(d.creditPaymentsCollected),
                 "Returns: Rs. " + UiTheme.money(d.totalReturns),

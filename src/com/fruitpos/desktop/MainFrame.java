@@ -444,6 +444,11 @@ public final class MainFrame extends JFrame {
 
         SwingUtilities.invokeLater(() -> {
             DataStore store = new DataStore(DataStore.defaultDataDir());
+            if (!store.settings.userAgreementAccepted) {
+                UserAgreementDialog agreement = new UserAgreementDialog(null, store, false);
+                agreement.setVisible(true);
+                if (!agreement.isAccepted()) System.exit(0);
+            }
             MainFrame frame = new MainFrame(store);
             if (!store.isPhoneSignedIn()) {
                 PhoneSignInDialog signIn = new PhoneSignInDialog(null, store, false);

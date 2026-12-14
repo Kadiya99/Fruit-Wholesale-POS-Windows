@@ -22,6 +22,7 @@ public final class DashboardPanel extends JPanel {
     private String billSearch = "";
     private String sortField = "date"; // date | name | invoice
     private boolean sortAsc = false;
+    private boolean todayFullQuickToggle = false;
 
     private String displayBillCustomer(Sale sale, Strings s) {
         String raw = sale.customerName == null ? "" : sale.customerName.trim();
@@ -84,6 +85,11 @@ public final class DashboardPanel extends JPanel {
             newBill.addActionListener(e -> onNavigateTab.accept(1));
             actionsCard.add(newBill);
         }
+        if (qa.contains("non_stock_bill")) {
+            JButton nsb = UiTheme.secondaryButton(s.t("තොග රහිත බිල", "Non-Stock Bill"), dark);
+            nsb.addActionListener(e -> new NonStockBillDialog(SwingUtilities.getWindowAncestor(this), store).setVisible(true));
+            actionsCard.add(nsb);
+        }
         if (qa.contains("stock_in")) {
             JButton stockIn = UiTheme.secondaryButton("+ " + s.stockIn() + " (" + store.getAvailableBatches().size() + ")", dark);
             stockIn.addActionListener(e -> onNavigateTab.accept(2));
@@ -93,6 +99,17 @@ public final class DashboardPanel extends JPanel {
             JButton settle = UiTheme.secondaryButton(s.settleCredit(), dark);
             settle.addActionListener(e -> onNavigateTab.accept(3));
             actionsCard.add(settle);
+        }
+        if (qa.contains("other_payments")) {
+            JButton opBtn = UiTheme.secondaryButton((store.isFreeTier() ? "[Pro] " : "") + s.laborPayment(), dark);
+            opBtn.addActionListener(e -> {
+                if (store.isFreeTier()) {
+                    UiTheme.showFullAccessRequired(this, store, s.laborPayment(), this::rebuild);
+                    return;
+                }
+                onNavigateTab.accept(1);
+            });
+            actionsCard.add(opBtn);
         }
         if (qa.contains("vendor_settlement")) {
             JButton vSettle = UiTheme.secondaryButton((store.isFreeTier() ? "[Pro] " : "") + s.vendorSettlement(), dark);
@@ -110,10 +127,38 @@ public final class DashboardPanel extends JPanel {
             retBtn.addActionListener(e -> new ReturnsDialog(SwingUtilities.getWindowAncestor(this), store, null).setVisible(true));
             actionsCard.add(retBtn);
         }
+        if (qa.contains("add_vendor")) {
+            JButton avBtn = UiTheme.secondaryButton("+ " + s.t("වෙන්ඩර්", "Add Vendor"), dark);
+            avBtn.addActionListener(e -> onNavigateTab.accept(2));
+            actionsCard.add(avBtn);
+        }
+        if (qa.contains("add_customer")) {
+            JButton acBtn = UiTheme.secondaryButton("+ " + s.t("ගැනුම්කරු", "Add Customer"), dark);
+            acBtn.addActionListener(e -> onNavigateTab.accept(3));
+            actionsCard.add(acBtn);
+        }
         if (qa.contains("reports")) {
             JButton repBtn = UiTheme.secondaryButton((store.isFreeTier() ? "[Pro] " : "") + s.navReports(), dark);
             repBtn.addActionListener(e -> onNavigateTab.accept(4));
             actionsCard.add(repBtn);
+        }
+        if (qa.contains("settings")) {
+            JButton stBtn = UiTheme.secondaryButton(s.navSettings(), dark);
+            stBtn.addActionListener(e -> onNavigateTab.accept(5));
+            actionsCard.add(stBtn);
+        }
+        if (qa.contains("sync_now")) {
+            JButton syncBtn = UiTheme.secondaryButton((store.isFreeTier() ? "[Pro] " : "") + s.t("දැන් Sync", "Sync Now"), dark);
+            syncBtn.addActionListener(e -> {
+                if (store.isFreeTier()) {
+                    UiTheme.showFullAccessRequired(this, store, "Cloud Sync", this::rebuild);
+                    return;
+                }
+                store.scheduleCrossDevicePushIfEnabled();
+                store.scheduleFirebaseAutoSyncIfEnabled();
+                JOptionPane.showMessageDialog(this, s.t("Cloud Sync ආරම්භ කරන ලදී.", "Background Cloud Sync triggered."));
+            });
+            actionsCard.add(syncBtn);
         }
         top.add(actionsCard);
 
@@ -123,10 +168,15 @@ public final class DashboardPanel extends JPanel {
         JPanel recentCard = UiTheme.cardPanel(dark);
         recentCard.setLayout(new BorderLayout(10, 10));
 
+        boolean showTodayFull = todayFullQuickToggle || store.settings.recentBillsLimit == 0;
+        LocalDate todayDate = LocalDate.now();
         List<Sale> allRecent = store.getRecentBillsExcludingReturned();
         List<Sale> filtered = new ArrayList<>();
         String q = billSearch.trim().toLowerCase();
         for (Sale sl : allRecent) {
+            if (showTodayFull && !Models.parseIso(sl.createdAt).toLocalDate().equals(todayDate)) {
+                continue;
+            }
             String custDisplay = displayBillCustomer(sl, s);
             if (q.isEmpty()
                     || sl.invoiceNo.toLowerCase().contains(q)
@@ -150,16 +200,35 @@ public final class DashboardPanel extends JPanel {
             return sortAsc ? cmp : -cmp;
         });
         int maxBills = store.settings.recentBillsLimit > 0 ? store.settings.recentBillsLimit : 5;
-        List<Sale> recent = filtered.size() > maxBills ? new ArrayList<>(filtered.subList(0, maxBills)) : filtered;
+        List<Sale> recent = showTodayFull
+                ? filtered
+                : (filtered.size() > maxBills ? new ArrayList<>(filtered.subList(0, maxBills)) : filtered);
 
         JPanel recHeader = new JPanel(new BorderLayout(10, 0));
         recHeader.setOpaque(false);
-        JLabel recTitle = new JLabel(s.recentBills() + "  (" + recent.size() + " / " + maxBills + ")");
+        JLabel recTitle = new JLabel(showTodayFull
+                ? (s.recentBills() + " — " + s.t("අද සියලු බිල්පත්", "Today's Full Bills") + " (" + recent.size() + ")")
+                : (s.recentBills() + "  (" + recent.size() + " / " + maxBills + ")"));
         recTitle.setFont(UiTheme.uiFont(Font.BOLD, 16));
         recTitle.setForeground(UiTheme.text(dark));
 
         JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         searchRow.setOpaque(false);
+
+        JButton todayToggleBtn = showTodayFull
+                ? UiTheme.primaryButton(s.t("අද සියල්ල ✓", "Today Full ✓"))
+                : UiTheme.secondaryButton(s.t("අද සියල්ල", "Today Full"), dark);
+        todayToggleBtn.addActionListener(e -> {
+            if (store.settings.recentBillsLimit == 0) {
+                store.settings.recentBillsLimit = 5;
+                todayFullQuickToggle = false;
+                store.updateSettings(store.settings);
+            } else {
+                todayFullQuickToggle = !todayFullQuickToggle;
+                rebuild();
+            }
+        });
+        searchRow.add(todayToggleBtn);
 
         JComboBox<String> sortCb = new JComboBox<>(new String[]{
             s.t("දිනය (Date)", "Sort: Date"),
