@@ -30,6 +30,7 @@ public final class DataStore {
     public final List<Sale> sales = new ArrayList<>();
     public final List<SaleReturn> saleReturns = new ArrayList<>();
     public final List<CreditPayment> creditPayments = new ArrayList<>();
+    public final List<OldCreditEntry> oldCreditEntries = new ArrayList<>();
     public final List<LaborPayment> laborPayments = new ArrayList<>();
     public final List<VendorSettlement> settlements = new ArrayList<>();
     public ShopSettings settings = new ShopSettings();
@@ -223,7 +224,7 @@ public final class DataStore {
 
     public synchronized Map<String, Object> exportFullBackupMap(boolean includeLocalAccount) {
         Map<String, Object> map = new LinkedHashMap<>();
-        map.put("schema_version", 6);
+        map.put("schema_version", 7);
         map.put("exported_at", nowIso());
         map.put("fruit_catalog", mapList(fruits, FruitCatalogItem::toMap));
         map.put("vendors", mapList(vendors, Vendor::toMap));
@@ -238,6 +239,7 @@ public final class DataStore {
         map.put("sale_items", allItems);
         map.put("sale_returns", mapList(saleReturns, SaleReturn::toMap));
         map.put("credit_payments", mapList(creditPayments, CreditPayment::toMap));
+        map.put("old_credit_entries", mapList(oldCreditEntries, OldCreditEntry::toMap));
         map.put("labor_payments", mapList(laborPayments, LaborPayment::toMap));
 
         Map<String, Object> settingsMap = settings.toMap();
@@ -291,6 +293,7 @@ public final class DataStore {
         sales.clear();
         saleReturns.clear();
         creditPayments.clear();
+        oldCreditEntries.clear();
         laborPayments.clear();
         settlements.clear();
 
@@ -370,6 +373,13 @@ public final class DataStore {
             Customer c = custMap.get(cp.customerId);
             if (c != null && cp.customerName.isEmpty()) cp.customerName = c.displayLabel();
             creditPayments.add(cp);
+        }
+
+        for (Map<String, Object> r : readObjList(decoded.get("old_credit_entries"))) {
+            OldCreditEntry oc = OldCreditEntry.fromMap(r);
+            Customer c = custMap.get(oc.customerId);
+            if (c != null && oc.customerName.isEmpty()) oc.customerName = c.displayLabel();
+            oldCreditEntries.add(oc);
         }
 
         for (Map<String, Object> r : readObjList(decoded.get("labor_payments"))) {
@@ -747,6 +757,7 @@ public final class DataStore {
         }
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
     }
 
     public synchronized void closeBatch(int batchId) {
@@ -758,6 +769,7 @@ public final class DataStore {
         }
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
     }
 
     public synchronized List<FruitBatch> getAvailableBatches() {
@@ -801,6 +813,7 @@ public final class DataStore {
         customers.sort(Comparator.comparing(a -> a.name.toLowerCase()));
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
         return c;
     }
 
@@ -808,6 +821,24 @@ public final class DataStore {
         customers.sort(Comparator.comparing(a -> a.name.toLowerCase()));
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
+    }
+
+    public synchronized OldCreditEntry recordOldCreditEntry(Customer customer, double amount, String notes, String recordedAtIso) {
+        OldCreditEntry oc = new OldCreditEntry();
+        oc.id = nextId(oldCreditEntries, x -> x.id);
+        oc.entryNo = "#OC-" + (1000 + oc.id);
+        oc.customerId = customer.id;
+        oc.customerName = customer.displayLabel();
+        oc.amount = round2(Math.max(0.0, amount));
+        oc.notes = notes == null ? "" : notes.trim();
+        oc.recordedAt = (recordedAtIso != null && !recordedAtIso.trim().isEmpty()) ? recordedAtIso.trim() : nowIso();
+        oldCreditEntries.add(0, oc);
+        customer.outstandingBalance = round2(customer.outstandingBalance + oc.amount);
+        save();
+        notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
+        return oc;
     }
 
     public synchronized double getTotalCustomerOutstanding() {
@@ -890,6 +921,15 @@ public final class DataStore {
             Customer customer, String walkInName, String paymentMode,
             List<SaleItem> items, double paidInput,
             double laborCharge, double transportCharge, double discount, String notes) {
+        return completeSale(customer, walkInName, paymentMode, items, paidInput,
+                false, "", false, laborCharge, transportCharge, discount, notes);
+    }
+
+    public synchronized Sale completeSale(
+            Customer customer, String walkInName, String paymentMode,
+            List<SaleItem> items, double paidInput,
+            boolean isCheque, String chequeNo, boolean includePreviousBalance,
+            double laborCharge, double transportCharge, double discount, String notes) {
         if (items.isEmpty()) throw new IllegalArgumentException("Bill has no items.");
         if ("bank".equals(paymentMode) && !isFullAccess()) {
             throw new IllegalStateException("Bank payment requires Full Access.");
@@ -951,12 +991,20 @@ public final class DataStore {
             balance = 0.0;
         }
 
+        boolean effCheque = "credit".equals(paymentMode) && isCheque;
+        boolean effIncludePrev = customer != null && includePreviousBalance && customer.outstandingBalance > 0.001;
+        double prevBalSnapshot = effIncludePrev ? round2(customer.outstandingBalance) : 0.0;
+
         Sale sale = new Sale();
         sale.id = nextId(sales, x -> x.id);
         sale.invoiceNo = "#INV-" + (10000 + sale.id);
         sale.customerId = customer != null ? customer.id : null;
         sale.customerName = customer != null ? customer.displayLabel() : walkInName;
         sale.paymentMode = paymentMode;
+        sale.isCheque = effCheque;
+        sale.chequeNo = effCheque && chequeNo != null ? chequeNo.trim() : "";
+        sale.includePreviousBalance = effIncludePrev;
+        sale.previousCustomerBalance = prevBalSnapshot;
         sale.laborCharge = effLabor;
         sale.transportCharge = effTransport;
         sale.discount = effDiscount;

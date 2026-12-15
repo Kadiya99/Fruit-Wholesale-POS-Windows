@@ -611,7 +611,8 @@ public final class SettingsPanel extends JPanel {
             fbTop.add(fbPill, BorderLayout.EAST);
 
             JLabel fbMeta = styledLabel(
-                    "Project: " + (fb.isConfigured() ? fb.projectId : "(Import google-services.json)")
+                    "Project: " + fb.projectId
+                            + (FirebaseSyncService.DEFAULT_PROJECT_ID.equals(fb.projectId) ? " (Built-in Default DB)" : " (Custom JSON)")
                             + "   |   Last Synced: " + (cfg.lastFirebaseSyncAt.isEmpty() ? "Never" : cfg.lastFirebaseSyncAt),
                     dark);
             fbMeta.setForeground(UiTheme.muted(dark));
@@ -621,7 +622,7 @@ public final class SettingsPanel extends JPanel {
             fbAuthBtns.setOpaque(false);
             fbAuthBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-            JButton importGsBtn = UiTheme.secondaryButton("Import google-services.json", dark);
+            JButton importGsBtn = UiTheme.secondaryButton("Custom google-services.json...", dark);
             importGsBtn.addActionListener(e -> {
                 JFileChooser fc = new JFileChooser();
                 if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
@@ -644,10 +645,18 @@ public final class SettingsPanel extends JPanel {
             JButton oauthCfgBtn = UiTheme.secondaryButton("OAuth Setup", dark);
             oauthCfgBtn.addActionListener(e -> openFirebaseGoogleSignIn(dark, true));
 
-            fbAuthBtns.add(importGsBtn);
             fbAuthBtns.add(emailSignBtn);
             fbAuthBtns.add(googleSignBtn);
             fbAuthBtns.add(oauthCfgBtn);
+            fbAuthBtns.add(importGsBtn);
+            if (!FirebaseSyncService.DEFAULT_PROJECT_ID.equals(fb.projectId)) {
+                JButton resetDbBtn = UiTheme.secondaryButton("Reset Default DB", dark);
+                resetDbBtn.addActionListener(e -> {
+                    fb.resetToDefaultFirebase();
+                    rebuild();
+                });
+                fbAuthBtns.add(resetDbBtn);
+            }
 
             if (fb.isSignedIn()) {
                 JButton signOutBtn = UiTheme.dangerButton("Sign Out");

@@ -17,7 +17,8 @@ public final class PosDesktopTest {
         testReceiptAndEscPosEncoding();
         testFirebaseConfigParsingAndFirestoreCodec();
         testV115Features();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (5/5)!");
+        testV116Features();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (6/6)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -300,6 +301,53 @@ public final class PosDesktopTest {
         // 5. Patch version comparison (patch_02 -> patch_03 -> 1.1.5)
         assertTrue(AppUpdateService.compareVersions("1.1.4_patch_03", "1.1.4_patch_02") > 0, "patch_03 > patch_02");
         assertTrue(AppUpdateService.compareVersions("1.1.5", "1.1.4_patch_03") > 0, "1.1.5 > patch_03");
+    }
+
+    private static void testV116Features() throws Exception {
+        Path tmp = Files.createTempDirectory("fruit_pos_v116_test_");
+        DataStore store = new DataStore(tmp);
+
+        // 1. Built-in default Firebase DB configured out of the box (no manual google-services.json import needed)
+        assertTrue(store.firebase.isConfigured(), "Firebase must be pre-configured by default on Windows");
+        assertTrue(FirebaseSyncService.DEFAULT_PROJECT_ID.equals(store.firebase.projectId),
+                "Default Firebase project must be fruit-wholesale-pos");
+
+        // 2. Old Credit History entry updates customer balance & persists across backup round-trip
+        Customer cust = store.addCustomer("Ruwan", "0779998888", "Ruwan Mart", 100000);
+        OldCreditEntry oc = store.recordOldCreditEntry(cust, 15000.0, "Old paper ledger balance", null);
+        assertTrue("#OC-1001".equals(oc.entryNo), "Expected #OC-1001, got " + oc.entryNo);
+        assertTrue(Math.abs(cust.outstandingBalance - 15000.0) < 0.01, "Customer balance should include old credit");
+
+        // 3. Cheque Credit bill + optional Previous Credit Balance + 2 distinct receipts (Shop Copy taller due to signature space)
+        Vendor v = store.addVendor("UG", "0771112222", "Kandy");
+        FruitBatch b = store.addBatch(store.generateNextBatchCode(false, v.name), v.id, "අඹ / Mango", "kg", "vendor", 0, 0, "", 100, "");
+        SaleItem si = new SaleItem();
+        si.batchId = b.id; si.batchCode = b.batchCode; si.vendorId = v.id; si.vendorName = v.name;
+        si.fruitName = b.fruitName; si.weightKg = 20; si.unitPrice = 250; si.lineTotal = 5000;
+        si.commissionAmount = 500; si.vendorAmount = 4500;
+
+        Sale chqSale = store.completeSale(cust, "Walk-in", "credit", Collections.singletonList(si), 0,
+                true, "CHQ-778899", true, 0, 0, 0, "Cheque credit test");
+        assertTrue(chqSale.isCheque && "CHQ-778899".equals(chqSale.chequeNo), "Cheque fields must be saved");
+        assertTrue(chqSale.includePreviousBalance && Math.abs(chqSale.previousCustomerBalance - 15000.0) < 0.01,
+                "Previous balance snapshot must be saved as 15000");
+        assertTrue(Math.abs(cust.outstandingBalance - 20000.0) < 0.01,
+                "Customer total balance must be 15000 + 5000 = 20000 (no double-counting)");
+
+        BufferedImage custCopy = ReceiptPrinter.renderSaleReceipt(chqSale, store.settings, store.strings(), false);
+        BufferedImage shopCopy = ReceiptPrinter.renderSaleReceipt(chqSale, store.settings, store.strings(), true);
+        assertTrue(shopCopy.getHeight() > custCopy.getHeight() + 60,
+                "Shop Copy must include dedicated Signature Space between bill end and footer");
+
+        // 4. Backup & restore preserves Old Credit History & Cheque fields
+        Path bk = tmp.resolve("v116_backup.json");
+        store.exportBackupToFile(bk);
+        DataStore store2 = new DataStore(Files.createTempDirectory("fruit_pos_v116_test2_"));
+        store2.importBackupFromFile(bk);
+        assertTrue(store2.oldCreditEntries.size() == 1, "Old credit entries must restore from backup");
+        assertTrue(store2.sales.get(0).isCheque && store2.sales.get(0).includePreviousBalance,
+                "Cheque and previous balance flags must restore from backup");
+        assertTrue(AppUpdateService.compareVersions("1.1.6", "1.1.5") > 0, "1.1.6 must be newer than 1.1.5");
     }
 
     private static void assertTrue(boolean cond, String msg) {

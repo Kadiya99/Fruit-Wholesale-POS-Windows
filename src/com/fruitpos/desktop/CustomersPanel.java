@@ -67,6 +67,8 @@ public final class CustomersPanel extends JPanel {
         goBtn.addActionListener(e -> { search = searchF.getText(); rebuild(); });
         JButton clearBtn = UiTheme.secondaryButton(s.t("මකන්න", "Clear"), dark);
         clearBtn.addActionListener(e -> { search = ""; rebuild(); });
+        JButton oldCreditBtn = UiTheme.secondaryButton(s.t("පැරණි ණය ඉතිහාසය", "Old Credit History"), dark);
+        oldCreditBtn.addActionListener(e -> openGlobalOldCreditHistory());
         JButton addBtn = UiTheme.primaryButton("+ " + s.t("නව ගැනුම්කරු", "Add Customer"));
         addBtn.addActionListener(e -> openCustomerDialog(null));
 
@@ -74,6 +76,7 @@ public final class CustomersPanel extends JPanel {
         rightBtns.setOpaque(false);
         rightBtns.add(goBtn);
         if (!search.trim().isEmpty()) rightBtns.add(clearBtn);
+        rightBtns.add(oldCreditBtn);
         rightBtns.add(addBtn);
         top.add(searchF, BorderLayout.CENTER);
         top.add(rightBtns, BorderLayout.EAST);
@@ -134,7 +137,13 @@ public final class CustomersPanel extends JPanel {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < filtered.size()) openCustomerDialog(filtered.get(row));
         });
-        JButton histBtn = UiTheme.secondaryButton("Payment History", dark);
+        JButton addOldCreditBtn = UiTheme.secondaryButton("+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit"), dark);
+        addOldCreditBtn.addActionListener(e -> {
+            int row = tbl.getSelectedRow();
+            Customer sel = (row >= 0 && row < filtered.size()) ? filtered.get(row) : null;
+            openAddOldCreditDialog(sel);
+        });
+        JButton histBtn = UiTheme.secondaryButton(s.t("පැරණි ණය / ඉතිහාසය", "Old Credit History"), dark);
         histBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < filtered.size()) openPaymentHistory(filtered.get(row));
@@ -145,6 +154,7 @@ public final class CustomersPanel extends JPanel {
             if (row >= 0 && row < filtered.size()) openRecordPaymentDialog(filtered.get(row));
         });
         footBtns.add(editBtn);
+        footBtns.add(addOldCreditBtn);
         footBtns.add(histBtn);
         footBtns.add(settleBtn);
         foot.add(footBtns, BorderLayout.EAST);
@@ -230,33 +240,236 @@ public final class CustomersPanel extends JPanel {
         }
     }
 
-    private void openPaymentHistory(Customer c) {
+    private void openAddOldCreditDialog(Customer preselected) {
+        if (store.customers.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Please add a customer first.");
+            return;
+        }
+        Strings s = store.strings();
         boolean dark = store.settings.darkMode;
+
+        JComboBox<String> custCb = new JComboBox<>();
+        int selIdx = 0;
+        for (int i = 0; i < store.customers.size(); i++) {
+            Customer c = store.customers.get(i);
+            custCb.addItem(c.displayLabel() + " — Bal: Rs. " + UiTheme.money(c.outstandingBalance));
+            if (preselected != null && c.id == preselected.id) selIdx = i;
+        }
+        custCb.setSelectedIndex(selIdx);
+        if (preselected != null) custCb.setEnabled(false);
+
+        JTextField amtF = new JTextField();
+        JTextField dateF = new JTextField(java.time.LocalDate.now().toString());
+        JTextField notesF = new JTextField(s.t("පැරණි ණය ශේෂය", "Old credit balance"));
+
+        JPanel form = new JPanel(new GridLayout(8, 1, 4, 6));
+        form.add(new JLabel("Customer:")); form.add(custCb);
+        form.add(new JLabel("Old Credit Amount (Rs.):")); form.add(amtF);
+        form.add(new JLabel("Date (YYYY-MM-DD):")); form.add(dateF);
+        form.add(new JLabel("Notes:")); form.add(notesF);
+
+        if (UiTheme.showThemedFormDialog(this, s.t("පැරණි ණය එක් කරන්න", "Add Old Credit"),
+                form, dark, s.save(), s.cancel())) {
+            double amt = 0;
+            try { amt = Double.parseDouble(amtF.getText().trim()); } catch (Exception ignored) {}
+            if (amt <= 0) return;
+            Customer chosen = store.customers.get(custCb.getSelectedIndex());
+            String isoDate;
+            try {
+                java.time.LocalDate d = java.time.LocalDate.parse(dateF.getText().trim());
+                isoDate = d.atStartOfDay().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+            } catch (Exception ex) {
+                isoDate = Models.nowIso();
+            }
+            store.recordOldCreditEntry(chosen, amt, notesF.getText().trim(), isoDate);
+            JOptionPane.showMessageDialog(this, "Old credit added for " + chosen.displayLabel() + ".");
+        }
+    }
+
+    private void openGlobalOldCreditHistory() {
+        boolean dark = store.settings.darkMode;
+        Strings s = store.strings();
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
-                "Payment History — " + c.displayLabel(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(640, 440);
+                s.t("පැරණි ණය ඉතිහාසය (Old Credit History)", "Old Credit History — All Customers"),
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(720, 480);
         dlg.setLocationRelativeTo(this);
         JPanel root = new JPanel(new BorderLayout(10, 10));
         root.setBackground(UiTheme.bg(dark));
-        root.setBorder(new EmptyBorder(12, 12, 12, 12));
+        root.setBorder(new EmptyBorder(14, 14, 14, 14));
 
-        DefaultTableModel tm = new DefaultTableModel(new String[]{"Receipt", "Date", "Paid (Rs.)", "Remaining (Rs.)", "Notes"}, 0) {
+        DefaultTableModel tm = new DefaultTableModel(
+                new String[]{"Entry No", "Customer", "Date", "Amount (Rs.)", "Notes"}, 0) {
+            @Override public boolean isCellEditable(int r, int col) { return false; }
+        };
+        for (OldCreditEntry oc : store.oldCreditEntries) {
+            tm.addRow(new Object[]{
+                oc.entryNo, oc.customerName, DT_FMT.format(Models.parseIso(oc.recordedAt)),
+                UiTheme.money(oc.amount), oc.notes
+            });
+        }
+        JTable tbl = new JTable(tm);
+        UiTheme.styleTable(tbl, dark, 3);
+        root.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        foot.setOpaque(false);
+        JButton addBtn = UiTheme.primaryButton("+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit"));
+        addBtn.addActionListener(e -> {
+            dlg.dispose();
+            openAddOldCreditDialog(null);
+        });
+        JButton closeBtn = UiTheme.secondaryButton(s.close(), dark);
+        closeBtn.addActionListener(e -> dlg.dispose());
+        foot.add(addBtn);
+        foot.add(closeBtn);
+        root.add(foot, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
+    }
+
+    private void openPaymentHistory(Customer c) {
+        boolean dark = store.settings.darkMode;
+        Strings s = store.strings();
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
+                s.t("පැරණි ණය ඉතිහාසය", "Old Credit History & Ledger") + " — " + c.displayLabel(),
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(760, 520);
+        dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel(new BorderLayout(10, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(14, 14, 14, 14));
+
+        JPanel hdr = new JPanel(new BorderLayout(8, 0));
+        hdr.setOpaque(false);
+        JLabel balLbl = new JLabel(c.displayLabel() + "   |   "
+                + s.t("මුළු ණය ශේෂය", "Outstanding Balance") + ": Rs. " + UiTheme.money(c.outstandingBalance));
+        balLbl.setFont(UiTheme.uiFont(Font.BOLD, 15));
+        balLbl.setForeground(UiTheme.ACCENT_AMBER);
+        hdr.add(balLbl, BorderLayout.WEST);
+
+        JPanel hdrBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        hdrBtns.setOpaque(false);
+        JButton addOldBtn = UiTheme.secondaryButton("+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit"), dark);
+        addOldBtn.addActionListener(e -> {
+            dlg.dispose();
+            openAddOldCreditDialog(c);
+        });
+        hdrBtns.add(addOldBtn);
+        hdr.add(hdrBtns, BorderLayout.EAST);
+        root.add(hdr, BorderLayout.NORTH);
+
+        // Tab 1: Old Credit Entries
+        List<OldCreditEntry> custOld = new ArrayList<>();
+        DefaultTableModel oldTm = new DefaultTableModel(new String[]{"Entry No", "Date", "Amount (Rs.)", "Notes"}, 0) {
+            @Override public boolean isCellEditable(int r, int col) { return false; }
+        };
+        for (OldCreditEntry oc : store.oldCreditEntries) {
+            if (oc.customerId == c.id) {
+                custOld.add(oc);
+                oldTm.addRow(new Object[]{oc.entryNo, DT_FMT.format(Models.parseIso(oc.recordedAt)),
+                        UiTheme.money(oc.amount), oc.notes});
+            }
+        }
+        JTable oldTbl = new JTable(oldTm);
+        UiTheme.styleTable(oldTbl, dark, 2);
+
+        // Tab 2: Credit Invoices (double-click to preview/reprint, incl. Cheque 2 copies)
+        List<Sale> custSales = new ArrayList<>();
+        DefaultTableModel saleTm = new DefaultTableModel(
+                new String[]{"Invoice", "Date", "Mode", "Total (Rs.)", "Paid (Rs.)", "Status / Due"}, 0) {
+            @Override public boolean isCellEditable(int r, int col) { return false; }
+        };
+        for (Sale sl : store.sales) {
+            if (sl.customerId != null && sl.customerId == c.id) {
+                custSales.add(sl);
+                String modeTxt = sl.isCheque ? "CREDIT (CHEQUE)" : sl.paymentMode.toUpperCase();
+                String statusTxt = sl.remainingBalance() > 0.001
+                        ? ("Due: Rs. " + UiTheme.money(sl.remainingBalance()))
+                        : "Settled";
+                saleTm.addRow(new Object[]{sl.invoiceNo, DT_FMT.format(Models.parseIso(sl.createdAt)),
+                        modeTxt, UiTheme.money(sl.totalAmount), UiTheme.money(sl.effectivePaidAmount()), statusTxt});
+            }
+        }
+        JTable saleTbl = new JTable(saleTm);
+        UiTheme.styleTable(saleTbl, dark, 3, 4);
+        saleTbl.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                int r = saleTbl.getSelectedRow();
+                if (e.getClickCount() == 2 && r >= 0 && r < custSales.size()) {
+                    Sale sl = custSales.get(r);
+                    ReceiptPrinter.showPreviewDialog(dlg, store,
+                            ReceiptPrinter.renderSaleReceipt(sl, store.settings, s, false),
+                            sl.isCheque ? (sl.invoiceNo + " — Customer Copy") : sl.invoiceNo);
+                    if (sl.isCheque) {
+                        ReceiptPrinter.showPreviewDialog(dlg, store,
+                                ReceiptPrinter.renderSaleReceipt(sl, store.settings, s, true),
+                                sl.invoiceNo + " — Shop Copy (Signature)");
+                    }
+                }
+            }
+        });
+
+        // Tab 3: Credit Payments
+        List<CreditPayment> custPays = new ArrayList<>();
+        DefaultTableModel payTm = new DefaultTableModel(
+                new String[]{"Receipt", "Date", "Paid (Rs.)", "Remaining (Rs.)", "Notes"}, 0) {
             @Override public boolean isCellEditable(int r, int col) { return false; }
         };
         for (CreditPayment cp : store.creditPayments) {
             if (cp.customerId == c.id) {
-                tm.addRow(new Object[]{cp.receiptNo, DT_FMT.format(Models.parseIso(cp.paidAt)),
+                custPays.add(cp);
+                payTm.addRow(new Object[]{cp.receiptNo, DT_FMT.format(Models.parseIso(cp.paidAt)),
                         UiTheme.money(cp.amount), UiTheme.money(cp.remainingBalance), cp.notes});
             }
         }
-        JTable tbl = new JTable(tm);
-        UiTheme.styleTable(tbl, dark, 2, 3);
-        root.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
+        JTable payTbl = new JTable(payTm);
+        UiTheme.styleTable(payTbl, dark, 2, 3);
+        payTbl.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                int r = payTbl.getSelectedRow();
+                if (e.getClickCount() == 2 && r >= 0 && r < custPays.size()) {
+                    CreditPayment cp = custPays.get(r);
+                    ReceiptPrinter.showPreviewDialog(dlg, store,
+                            ReceiptPrinter.renderCreditPaymentReceipt(cp, store.settings, s), cp.receiptNo);
+                }
+            }
+        });
 
-        JButton close = UiTheme.secondaryButton(store.strings().close(), dark);
+        JTabbedPane tabs = new JTabbedPane();
+        UiTheme.styleTabbedPane(tabs, dark);
+        tabs.addTab("Old Credit (" + custOld.size() + ")", UiTheme.styledScroll(oldTbl, dark));
+        tabs.addTab("Credit Invoices (" + custSales.size() + ")", UiTheme.styledScroll(saleTbl, dark));
+        tabs.addTab("Payments (" + custPays.size() + ")", UiTheme.styledScroll(payTbl, dark));
+        root.add(tabs, BorderLayout.CENTER);
+
+        JButton printHistBtn = UiTheme.primaryButton(s.printReport());
+        printHistBtn.addActionListener(e -> {
+            List<String> lines = new ArrayList<>();
+            lines.add("Customer: " + c.displayLabel());
+            lines.add("Outstanding Balance: Rs. " + UiTheme.money(c.outstandingBalance));
+            for (OldCreditEntry oc : custOld) {
+                lines.add(oc.entryNo + " " + DT_FMT.format(Models.parseIso(oc.recordedAt))
+                        + " +Rs. " + UiTheme.money(oc.amount) + (oc.notes.isEmpty() ? "" : " (" + oc.notes + ")"));
+            }
+            for (int i = 0; i < Math.min(12, custSales.size()); i++) {
+                Sale sl = custSales.get(i);
+                lines.add(sl.invoiceNo + " Rs. " + UiTheme.money(sl.totalAmount)
+                        + " (Due: Rs. " + UiTheme.money(sl.remainingBalance()) + ")");
+            }
+            for (int i = 0; i < Math.min(12, custPays.size()); i++) {
+                CreditPayment cp = custPays.get(i);
+                lines.add(cp.receiptNo + " -Rs. " + UiTheme.money(cp.amount));
+            }
+            ReceiptPrinter.showPreviewDialog(dlg, store,
+                    ReceiptPrinter.renderReportReceipt("Old Credit History", java.time.LocalDate.now().toString(), lines, store.settings),
+                    "Credit_History_" + c.name.replace(" ", "_"));
+        });
+        JButton close = UiTheme.secondaryButton(s.close(), dark);
         close.addActionListener(e -> dlg.dispose());
-        JPanel f = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel f = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         f.setOpaque(false);
+        f.add(printHistBtn);
         f.add(close);
         root.add(f, BorderLayout.SOUTH);
         dlg.setContentPane(root);

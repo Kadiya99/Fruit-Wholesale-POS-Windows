@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit;
  */
 public final class FirebaseSyncService {
     private static final String ANDROID_PACKAGE = "com.fruitpos.fruit_wholesale_pos";
-    private static final String DEFAULT_LICENSE_PROJECT_ID = "fruit-wholesale-pos";
+    public static final String DEFAULT_PROJECT_ID = "fruit-wholesale-pos";
+    public static final String DEFAULT_API_KEY = "AIzaSyCcjm8gtpFaK6TdTKCQRwb5_dVLSv-rLlQ";
+    private static final String DEFAULT_LICENSE_PROJECT_ID = DEFAULT_PROJECT_ID;
     private static final int ROWS_PER_CHUNK = 250;
     private static final String[] TABLES = {
             "fruit_catalog",
@@ -49,14 +51,15 @@ public final class FirebaseSyncService {
             "sale_items",
             "sale_returns",
             "credit_payments",
+            "old_credit_entries",
             "labor_payments"
     };
 
     private final Path configFile;
     private final HttpClient http;
 
-    public String projectId = "";
-    public String apiKey = "";
+    public String projectId = DEFAULT_PROJECT_ID;
+    public String apiKey = DEFAULT_API_KEY;
     public String googleClientId = "";
     public String googleClientSecret = "";
 
@@ -92,8 +95,10 @@ public final class FirebaseSyncService {
             if (!Files.exists(configFile)) return;
             String raw = Files.readString(configFile, StandardCharsets.UTF_8);
             Map<String, Object> m = MiniJson.parseObject(raw);
-            projectId = MiniJson.str(m, "project_id", "");
-            apiKey = MiniJson.str(m, "api_key", "");
+            projectId = MiniJson.str(m, "project_id", DEFAULT_PROJECT_ID).trim();
+            apiKey = MiniJson.str(m, "api_key", DEFAULT_API_KEY).trim();
+            if (projectId.isEmpty()) projectId = DEFAULT_PROJECT_ID;
+            if (apiKey.isEmpty()) apiKey = DEFAULT_API_KEY;
             googleClientId = MiniJson.str(m, "google_client_id", "");
             googleClientSecret = MiniJson.str(m, "google_client_secret", "");
             uid = MiniJson.str(m, "uid", "");
@@ -203,6 +208,13 @@ public final class FirebaseSyncService {
         this.apiKey = parsed.get("api_key");
         saveConfig();
         AppLogger.get().info("Firebase", "Imported google-services.json", "Project: " + projectId);
+    }
+
+    public synchronized void resetToDefaultFirebase() {
+        this.projectId = DEFAULT_PROJECT_ID;
+        this.apiKey = DEFAULT_API_KEY;
+        saveConfig();
+        AppLogger.get().info("Firebase", "Reset to built-in Firebase project", "Project: " + projectId);
     }
 
     /** Parses a Google Cloud Console Desktop OAuth JSON file (`client_secret_*.json`). */

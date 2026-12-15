@@ -4,6 +4,24 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.1.6] — 2026-12-15
+
+### ✨ New Features & Improvements
+- **Built-in Firebase DB Pre-Configured (No Manual `google-services.json` Import Needed)**:
+  - Pre-configured Windows POS with the active Firebase database (`fruit-wholesale-pos`) out of the box — ready for Firebase Sign-In, Cloud Sync, and Cross-Device Sync immediately without importing `google-services.json` manually (custom override & reset remain available in Settings).
+- **Cheque Payment Option under Credit Billing (2-Bill Print + Shop Copy Signature Space)**:
+  - When **Credit** payment is selected in POS Billing, check **Cheque Payment** (plus optional Cheque No / Bank).
+  - Automatically prints/previews **2 bills**: **Customer Copy** and **Shop Copy** (with a dedicated **Customer Signature** space between the end of the bill and the receipt footer).
+- **Old Credit History in Customers & Credit Log**:
+  - Added **Old Credit History** button and **+ Add Old Credit** dialog (`#OC-1001` with amount, date, and notes), plus an upgraded 3-tab customer ledger (**Old Credit**, **Credit Invoices**, **Payments**) with **Print History**.
+- **Optional Customer Credit Balance on Bill**:
+  - When a customer with an outstanding balance is selected in POS Billing, check **"Include Old Credit on Bill"** (optional) to print **Previous Credit Balance** and **Total Outstanding Balance** directly on the bill.
+
+### 🐛 Bug Fixes & Code Audit Improvements
+- **Cross-Device Sync Coverage**: Adding/editing customers, updating/closing stock batches, and recording Old Credit entries now automatically trigger Cross-Device Sync pushes and include `old_credit_entries` in JSON/Firebase backups.
+
+---
+
 ## [v1.1.5] — 2026-12-14
 
 ### ✨ New Features & Improvements

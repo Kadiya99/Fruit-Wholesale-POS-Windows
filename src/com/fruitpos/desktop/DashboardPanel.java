@@ -278,7 +278,7 @@ public final class DashboardPanel extends JPanel {
                 sale.invoiceNo,
                 displayBillCustomer(sale, s),
                 TS_FMT.format(Models.parseIso(sale.createdAt)),
-                sale.paymentMode.toUpperCase(),
+                sale.isCheque ? "CREDIT (CHEQUE)" : sale.paymentMode.toUpperCase(),
                 UiTheme.money(sale.totalAmount),
                 status
             });
@@ -293,8 +293,15 @@ public final class DashboardPanel extends JPanel {
                     ReceiptPrinter.showPreviewDialog(
                             DashboardPanel.this,
                             store,
-                            ReceiptPrinter.renderSaleReceipt(sale, store.settings, s),
-                            sale.invoiceNo);
+                            ReceiptPrinter.renderSaleReceipt(sale, store.settings, s, false),
+                            sale.isCheque ? (sale.invoiceNo + " — Customer Copy") : sale.invoiceNo);
+                    if (sale.isCheque) {
+                        ReceiptPrinter.showPreviewDialog(
+                                DashboardPanel.this,
+                                store,
+                                ReceiptPrinter.renderSaleReceipt(sale, store.settings, s, true),
+                                sale.invoiceNo + " — Shop Copy (Signature)");
+                    }
                 }
             }
         });
@@ -320,7 +327,13 @@ public final class DashboardPanel extends JPanel {
             if (row < 0 || row >= recent.size()) return;
             Sale sale = recent.get(row);
             ReceiptPrinter.showPreviewDialog(this, store,
-                    ReceiptPrinter.renderSaleReceipt(sale, store.settings, s), sale.invoiceNo);
+                    ReceiptPrinter.renderSaleReceipt(sale, store.settings, s, false),
+                    sale.isCheque ? (sale.invoiceNo + " — Customer Copy") : sale.invoiceNo);
+            if (sale.isCheque) {
+                ReceiptPrinter.showPreviewDialog(this, store,
+                        ReceiptPrinter.renderSaleReceipt(sale, store.settings, s, true),
+                        sale.invoiceNo + " — Shop Copy (Signature)");
+            }
         });
         footBtns.add(returnSelected);
         footBtns.add(previewSelected);

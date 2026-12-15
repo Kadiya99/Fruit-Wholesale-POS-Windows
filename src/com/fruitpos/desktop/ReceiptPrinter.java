@@ -69,28 +69,31 @@ public final class ReceiptPrinter {
         final boolean center;
         final boolean divider;
         final boolean doubleDivider;
+        final int spacerPx;
         final int fontSize;
 
         static Line text(String t, int size, boolean bold, boolean center) {
-            return new Line(t, null, null, bold, false, false, center, false, false, size);
+            return new Line(t, null, null, bold, false, false, center, false, false, 0, size);
         }
         static Line styledText(String t, int size, boolean bold, boolean italic, boolean underline, boolean center) {
-            return new Line(t, null, null, bold, italic, underline, center, false, false, size);
+            return new Line(t, null, null, bold, italic, underline, center, false, false, 0, size);
         }
         static Line kv(String k, String v, int size, boolean bold) {
-            return new Line(k, v, null, bold, false, false, false, false, false, size);
+            return new Line(k, v, null, bold, false, false, false, false, false, 0, size);
         }
         static Line row4(String c1, String c2, String c3, String c4, int size, boolean bold) {
-            return new Line(null, null, new String[]{c1, c2, c3, c4}, bold, false, false, false, false, false, size);
+            return new Line(null, null, new String[]{c1, c2, c3, c4}, bold, false, false, false, false, false, 0, size);
         }
-        static Line hr() { return new Line(null, null, null, false, false, false, false, true, false, 12); }
-        static Line hrDouble() { return new Line(null, null, null, false, false, false, false, true, true, 12); }
+        static Line hr() { return new Line(null, null, null, false, false, false, false, true, false, 0, 12); }
+        static Line hrDouble() { return new Line(null, null, null, false, false, false, false, true, true, 0, 12); }
+        static Line spacer(int px) { return new Line(null, null, null, false, false, false, false, false, false, px, 12); }
 
         Line(String l, String r, String[] cols, boolean bold, boolean italic, boolean underline,
-             boolean center, boolean divider, boolean doubleDivider, int size) {
+             boolean center, boolean divider, boolean doubleDivider, int spacerPx, int size) {
             this.left = l; this.right = r; this.cols = cols;
             this.bold = bold; this.italic = italic; this.underline = underline;
             this.center = center; this.divider = divider; this.doubleDivider = doubleDivider;
+            this.spacerPx = spacerPx;
             this.fontSize = size;
         }
     }
@@ -130,6 +133,10 @@ public final class ReceiptPrinter {
 
     /** Matches Android POS ReceiptRenderer layout (double dividers, 4-column table, bold totals, styled footer). */
     public static BufferedImage renderSaleReceipt(Sale sale, ShopSettings settings, Strings s) {
+        return renderSaleReceipt(sale, settings, s, false);
+    }
+
+    public static BufferedImage renderSaleReceipt(Sale sale, ShopSettings settings, Strings s, boolean isShopCopy) {
         int width = settings.paperWidthMm == 58 ? 384 : 576;
         boolean wide = width > 400;
         int bodySize = wide ? 18 : 14;
@@ -138,6 +145,12 @@ public final class ReceiptPrinter {
         addHeader(lines, settings, s, width);
 
         lines.add(Line.hrDouble());
+        if (sale.isCheque) {
+            String copyTitle = isShopCopy
+                    ? ("*** " + s.t("ආයතන පිටපත (SHOP COPY)", "SHOP COPY") + " ***")
+                    : ("*** " + s.t("පාරිභෝගික පිටපත (CUSTOMER COPY)", "CUSTOMER COPY") + " ***");
+            lines.add(Line.text(copyTitle, wide ? 19 : 14, true, true));
+        }
         lines.add(Line.kv(s.t("බිල් අංකය", "Bill No"), sale.invoiceNo, bodySize, false));
         lines.add(Line.kv(
                 s.t("දිනය", "Date") + ": " + DATE_FMT.format(Models.parseIso(sale.createdAt)),
@@ -189,13 +202,34 @@ public final class ReceiptPrinter {
             lines.add(Line.kv(s.t("ඉතිරි ණය (Balance)", "Balance Due"),
                     "Rs. " + UiTheme.money(sale.remainingBalance()), bodySize, true));
         }
-        lines.add(Line.kv(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"),
-                paymentModeLabel(sale.paymentMode, s), bodySize, false));
+        if (sale.includePreviousBalance && sale.previousCustomerBalance > 0.001) {
+            lines.add(Line.hr());
+            lines.add(Line.kv(s.t("පැරණි ණය ශේෂය", "Previous Credit Balance"),
+                    "Rs. " + UiTheme.money(sale.previousCustomerBalance), bodySize, false));
+            double combined = sale.previousCustomerBalance + sale.remainingBalance();
+            lines.add(Line.kv(s.t("මුළු ණය ශේෂය", "Total Outstanding Balance"),
+                    "Rs. " + UiTheme.money(combined), wide ? 22 : 17, true));
+        }
+        String modeLabel = sale.isCheque
+                ? s.t("ණයට - චෙක්පත් (Credit - Cheque)", "Credit (Cheque)")
+                : paymentModeLabel(sale.paymentMode, s);
+        lines.add(Line.kv(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"), modeLabel, bodySize, false));
+        if (sale.isCheque && sale.chequeNo != null && !sale.chequeNo.trim().isEmpty()) {
+            lines.add(Line.kv(s.t("චෙක්පත් අංකය", "Cheque No"), sale.chequeNo.trim(), bodySize, true));
+        }
         if (activeIsFullAccess && settings.hasBankDetails()
                 && ("bank".equalsIgnoreCase(sale.paymentMode) || settings.showBankDetailsOnBill)) {
             addBankDetails(lines, settings, s, width);
         }
         lines.add(Line.hr());
+        if (isShopCopy) {
+            lines.add(Line.spacer(wide ? 74 : 56));
+            lines.add(Line.text("................................", wide ? 18 : 14, false, true));
+            lines.add(Line.text(s.t("ගැනුම්කරුගේ අත්සන (Signature)", "Customer Signature"),
+                    wide ? 18 : 14, true, true));
+            lines.add(Line.spacer(8));
+            lines.add(Line.hr());
+        }
         addFooter(lines, settings, width);
         lines.add(Line.hrDouble());
         return composeBitmap(width, settings, lines);
@@ -541,7 +575,8 @@ public final class ReceiptPrinter {
 
         int estHeight = headerH + 80;
         for (Line l : lines) {
-            estHeight += l.divider ? 18 : ((l.fontSize + 18) * (l.cols != null ? 2 : 1));
+            if (l.spacerPx > 0) estHeight += l.spacerPx;
+            else estHeight += l.divider ? 18 : ((l.fontSize + 18) * (l.cols != null ? 2 : 1));
         }
 
         BufferedImage img = new BufferedImage(width, Math.max(160, estHeight), BufferedImage.TYPE_INT_RGB);
@@ -565,6 +600,10 @@ public final class ReceiptPrinter {
                 10f, new float[]{6f, 4f}, 0f);
 
         for (Line l : lines) {
+            if (l.spacerPx > 0) {
+                y += l.spacerPx;
+                continue;
+            }
             if (l.divider) {
                 y += 5;
                 if (l.doubleDivider) {

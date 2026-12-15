@@ -4,7 +4,7 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SrcDir = Join-Path $Root "src"
 $BuildDir = Join-Path $Root "build\classes"
 $DistDir = Join-Path $Root "dist"
-$JarName = "FruitWholesalePOS-v1.1.5.jar"
+$JarName = "FruitWholesalePOS-v1.1.6.jar"
 $JarPath = Join-Path $DistDir $JarName
 
 if (Test-Path $BuildDir) { Remove-Item -Recurse -Force $BuildDir }
@@ -45,7 +45,7 @@ if (Get-Command jpackage -ErrorAction SilentlyContinue) {
   if (Test-Path $AppImg) { Remove-Item -Recurse -Force $AppImg }
   & jpackage --type app-image `
     --name "FruitWholesalePOS" `
-    --app-version "1.1.5" `
+    --app-version "1.1.6" `
     --vendor "Fruit Wholesale POS" `
     --input $JpIn `
     --main-jar $JarName `

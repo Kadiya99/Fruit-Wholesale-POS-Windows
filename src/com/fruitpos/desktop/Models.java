@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.1.5";
+    public static final String APP_VERSION = "1.1.6";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -303,6 +303,10 @@ public final class Models {
         public Integer customerId;
         public String customerName = "";
         public String paymentMode = "cash"; // cash | bank | credit | partial
+        public boolean isCheque;
+        public String chequeNo = "";
+        public boolean includePreviousBalance;
+        public double previousCustomerBalance;
         public double laborCharge;
         public double transportCharge;
         public double discount;
@@ -346,6 +350,10 @@ public final class Models {
             m.put("customer_id", customerId);
             m.put("customer_name", customerName);
             m.put("payment_mode", paymentMode);
+            m.put("is_cheque", isCheque ? 1 : 0);
+            m.put("cheque_no", chequeNo);
+            m.put("include_previous_balance", includePreviousBalance ? 1 : 0);
+            m.put("previous_customer_balance", previousCustomerBalance);
             m.put("labor_charge", laborCharge);
             m.put("transport_charge", transportCharge);
             m.put("discount", discount);
@@ -366,6 +374,10 @@ public final class Models {
             s.customerId = MiniJson.numIntNullable(m, "customer_id");
             s.customerName = MiniJson.str(m, "customer_name", "");
             s.paymentMode = MiniJson.str(m, "payment_mode", "cash");
+            s.isCheque = MiniJson.bool(m, "is_cheque", false);
+            s.chequeNo = MiniJson.str(m, "cheque_no", "");
+            s.includePreviousBalance = MiniJson.bool(m, "include_previous_balance", false);
+            s.previousCustomerBalance = MiniJson.numDouble(m, "previous_customer_balance", 0.0);
             s.laborCharge = MiniJson.numDouble(m, "labor_charge", 0.0);
             s.transportCharge = MiniJson.numDouble(m, "transport_charge", 0.0);
             s.discount = MiniJson.numDouble(m, "discount", 0.0);
@@ -497,6 +509,39 @@ public final class Models {
             p.notes = MiniJson.str(m, "notes", "");
             p.paidAt = MiniJson.str(m, "paid_at", nowIso());
             return p;
+        }
+    }
+
+    public static final class OldCreditEntry {
+        public int id;
+        public String entryNo = "";
+        public int customerId;
+        public String customerName = "";
+        public double amount;
+        public String notes = "";
+        public String recordedAt = nowIso();
+
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", id);
+            m.put("entry_no", entryNo);
+            m.put("customer_id", customerId);
+            m.put("amount", amount);
+            m.put("notes", notes);
+            m.put("recorded_at", recordedAt);
+            return m;
+        }
+
+        public static OldCreditEntry fromMap(Map<String, Object> m) {
+            OldCreditEntry oc = new OldCreditEntry();
+            oc.id = MiniJson.numInt(m, "id", 0);
+            oc.entryNo = MiniJson.str(m, "entry_no", "");
+            oc.customerId = MiniJson.numInt(m, "customer_id", 0);
+            oc.customerName = MiniJson.str(m, "customer_name", "");
+            oc.amount = MiniJson.numDouble(m, "amount", 0.0);
+            oc.notes = MiniJson.str(m, "notes", "");
+            oc.recordedAt = MiniJson.str(m, "recorded_at", nowIso());
+            return oc;
         }
     }
 

@@ -32,8 +32,10 @@ public final class PosBillingPanel extends JPanel {
     private JLabel liveLineLabel, cartSubtotalLabel, grandTotalLabel, breakdownLabel, balanceLabel, creditWarningLabel;
     private DefaultTableModel cartModel;
     private JTable cartTable;
-    private JTextField laborField, transportField, discountField, customerFilterField, paidField, notesField;
+    private JTextField laborField, transportField, discountField, customerFilterField, paidField, chequeNoField, notesField;
     private JComboBox<String> paymentModeCombo;
+    private JCheckBox chequeCheck, includePrevBalCheck;
+    private JLabel chequeNoLabel;
     private JComboBox<CustomerOption> customerCombo;
 
     private static final class BatchOption {
@@ -208,7 +210,31 @@ public final class PosBillingPanel extends JPanel {
         discountField = new JTextField(); UiTheme.styleField(discountField, dark);
         customerFilterField = new JTextField(); UiTheme.styleField(customerFilterField, dark);
         paidField = new JTextField(); UiTheme.styleField(paidField, dark);
+        chequeNoField = new JTextField(); UiTheme.styleField(chequeNoField, dark);
         notesField = new JTextField(); UiTheme.styleField(notesField, dark);
+        chequeCheck = new JCheckBox(s.t("චෙක්පත් ගෙවීම (බිල්පත් 2ක්: පාරිභෝගික + ආයතන අත්සන)", "Cheque Payment (2 Bills: Customer + Shop Signature)"));
+        chequeCheck.setOpaque(false);
+        chequeCheck.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        chequeCheck.setForeground(UiTheme.text(dark));
+        chequeCheck.setVisible(false);
+        chequeNoLabel = lbl(s.t("චෙක්පත් අංකය / බැංකුව (විකල්ප)", "Cheque No / Bank (Optional)"), dark);
+        chequeNoLabel.setVisible(false);
+        chequeNoField.setVisible(false);
+        chequeCheck.addActionListener(e -> {
+            boolean showNo = chequeCheck.isVisible() && chequeCheck.isSelected();
+            chequeNoLabel.setVisible(showNo);
+            chequeNoField.setVisible(showNo);
+            rightCard.revalidate();
+            rightCard.repaint();
+        });
+
+        includePrevBalCheck = new JCheckBox(s.t("පැරණි ණය ශේෂය බිලට එක් කරන්න (විකල්ප)", "Include Previous Credit Balance on Bill (Optional)"));
+        includePrevBalCheck.setOpaque(false);
+        includePrevBalCheck.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        includePrevBalCheck.setForeground(UiTheme.ACCENT_AMBER);
+        includePrevBalCheck.setVisible(false);
+        includePrevBalCheck.addActionListener(e -> updateGrandTotals());
+
         paymentModeCombo = new JComboBox<>(new String[]{
             "Cash",
             store.isFullAccess() ? "Bank" : "Bank (Pro)",
@@ -235,6 +261,17 @@ public final class PosBillingPanel extends JPanel {
                 return;
             }
             paidField.setEnabled("Partial".equals(sel));
+            boolean isCredit = "Credit".equals(sel);
+            chequeCheck.setVisible(isCredit);
+            if (!isCredit) {
+                chequeCheck.setSelected(false);
+                chequeNoField.setText("");
+            }
+            boolean showNo = isCredit && chequeCheck.isSelected();
+            chequeNoLabel.setVisible(showNo);
+            chequeNoField.setVisible(showNo);
+            rightCard.revalidate();
+            rightCard.repaint();
             updateGrandTotals();
         });
         customerCombo.addActionListener(e -> updateGrandTotals());
@@ -284,6 +321,12 @@ public final class PosBillingPanel extends JPanel {
         rightCard.add(lbl(s.t("ගෙවීම් ක්‍රමය", "Payment Mode"), dark), rc);
         rr++; rc.gridy = rr;
         rightCard.add(paymentModeCombo, rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(chequeCheck, rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(chequeNoLabel, rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(chequeNoField, rc);
 
         rr++; rc.gridy = rr;
         rightCard.add(lbl(s.t("ගැනුම්කරු සොයන්න", "Search & Select Customer"), dark), rc);
@@ -291,6 +334,8 @@ public final class PosBillingPanel extends JPanel {
         rightCard.add(customerFilterField, rc);
         rr++; rc.gridy = rr;
         rightCard.add(customerCombo, rc);
+        rr++; rc.gridy = rr;
+        rightCard.add(includePrevBalCheck, rc);
 
         rr++; rc.gridy = rr;
         rightCard.add(lbl(s.t("ගෙවූ මුදල (Partial)", "Paid Amount (Partial)"), dark), rc);
@@ -494,6 +539,17 @@ public final class PosBillingPanel extends JPanel {
         balanceLabel.setText("Balance Due: Rs. " + UiTheme.money(bal));
 
         CustomerOption co = (CustomerOption) customerCombo.getSelectedItem();
+        if (co != null && co.customer != null && co.customer.outstandingBalance > 0.001) {
+            includePrevBalCheck.setVisible(true);
+            includePrevBalCheck.setText(store.strings().t(
+                    "පැරණි ණය බිලට එක් කරන්න (Rs. " + UiTheme.money(co.customer.outstandingBalance)
+                            + " -> මුළු: Rs. " + UiTheme.money(co.customer.outstandingBalance + bal) + ")",
+                    "Include Old Credit on Bill (Prev: Rs. " + UiTheme.money(co.customer.outstandingBalance)
+                            + " -> Total: Rs. " + UiTheme.money(co.customer.outstandingBalance + bal) + ")"));
+        } else {
+            includePrevBalCheck.setVisible(false);
+            includePrevBalCheck.setSelected(false);
+        }
         if (co != null && co.customer != null && co.customer.creditLimit > 0
                 && (co.customer.outstandingBalance + bal) > co.customer.creditLimit) {
             creditWarningLabel.setText("Warning: Credit limit (Rs. " + UiTheme.money(co.customer.creditLimit) + ") exceeded!");
@@ -539,28 +595,50 @@ public final class PosBillingPanel extends JPanel {
             }
         }
         try {
+            boolean isCheque = "credit".equals(modeDb) && chequeCheck.isSelected();
+            boolean incPrev = cust != null && includePrevBalCheck.isSelected();
             Sale saved = store.completeSale(
                     cust,
                     store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer"),
                     modeDb,
                     new ArrayList<>(cart),
                     paid,
+                    isCheque,
+                    chequeNoField.getText(),
+                    incPrev,
                     store.isFullAccess() ? parseDouble(laborField.getText()) : 0.0,
                     store.isFullAccess() ? parseDouble(transportField.getText()) : 0.0,
                     parseDouble(discountField.getText()),
                     notesField.getText()
             );
-            BufferedImage receipt = ReceiptPrinter.renderSaleReceipt(saved, store.settings, store.strings());
+            BufferedImage customerCopy = ReceiptPrinter.renderSaleReceipt(saved, store.settings, store.strings(), false);
+            BufferedImage shopCopy = saved.isCheque
+                    ? ReceiptPrinter.renderSaleReceipt(saved, store.settings, store.strings(), true)
+                    : null;
             if (printDirectly) {
                 try {
-                    ReceiptPrinter.printUsingSettings(receipt, store.settings);
-                    JOptionPane.showMessageDialog(this, "Saved & printed (" + saved.invoiceNo + ")");
+                    ReceiptPrinter.printUsingSettings(customerCopy, store.settings);
+                    if (shopCopy != null) {
+                        Thread.sleep(600);
+                        ReceiptPrinter.printUsingSettings(shopCopy, store.settings);
+                        JOptionPane.showMessageDialog(this, "Saved & printed 2 Cheque copies: Customer + Shop (" + saved.invoiceNo + ")");
+                    } else {
+                        JOptionPane.showMessageDialog(this, "Saved & printed (" + saved.invoiceNo + ")");
+                    }
                 } catch (Exception pex) {
                     JOptionPane.showMessageDialog(this, "Bill saved (" + saved.invoiceNo + "), printer error: " + pex.getMessage());
-                    ReceiptPrinter.showPreviewDialog(this, store, receipt, saved.invoiceNo);
+                    ReceiptPrinter.showPreviewDialog(this, store, customerCopy,
+                            shopCopy != null ? (saved.invoiceNo + " — Customer Copy") : saved.invoiceNo);
+                    if (shopCopy != null) {
+                        ReceiptPrinter.showPreviewDialog(this, store, shopCopy, saved.invoiceNo + " — Shop Copy (Signature)");
+                    }
                 }
             } else {
-                ReceiptPrinter.showPreviewDialog(this, store, receipt, saved.invoiceNo);
+                ReceiptPrinter.showPreviewDialog(this, store, customerCopy,
+                        shopCopy != null ? (saved.invoiceNo + " — Customer Copy") : saved.invoiceNo);
+                if (shopCopy != null) {
+                    ReceiptPrinter.showPreviewDialog(this, store, shopCopy, saved.invoiceNo + " — Shop Copy (Signature)");
+                }
             }
             cart.clear();
             laborField.setText("");
@@ -568,6 +646,9 @@ public final class PosBillingPanel extends JPanel {
             discountField.setText("");
             customerFilterField.setText("");
             paidField.setText("");
+            chequeCheck.setSelected(false);
+            chequeNoField.setText("");
+            includePrevBalCheck.setSelected(false);
             notesField.setText("");
             paymentModeCombo.setSelectedIndex(0);
             refreshBatchCombo();
