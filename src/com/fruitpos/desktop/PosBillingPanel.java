@@ -720,7 +720,7 @@ public final class PosBillingPanel extends JPanel {
         Strings s = store.strings();
         boolean dark = store.settings.darkMode;
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborHistory(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(640, 460);
+        dlg.setSize(680, 480);
         dlg.setLocationRelativeTo(this);
         JPanel root = new JPanel(new BorderLayout(8, 10));
         root.setBackground(UiTheme.bg(dark));
@@ -729,9 +729,48 @@ public final class PosBillingPanel extends JPanel {
         DefaultTableModel tm = new DefaultTableModel(new String[]{"Voucher", "Description / Payee", "Date / Time", "Amount (Rs.)", "Notes"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
-        for (LaborPayment lp : store.laborPayments) {
-            tm.addRow(new Object[]{lp.voucherNo, lp.workerName, DT_FMT.format(Models.parseIso(lp.paidAt)), UiTheme.money(lp.amount), lp.notes});
-        }
+        List<LaborPayment> shown = new ArrayList<>();
+        JLabel summaryLbl = new JLabel("");
+        summaryLbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        summaryLbl.setForeground(UiTheme.PRIMARY);
+
+        JRadioButton todayRb = new JRadioButton(s.t("අද ගෙවීම් (Today's Payments)", "Today's Payments"), true);
+        JRadioButton allRb = new JRadioButton(s.t("සියලු ඉතිහාසය (All History)", "All History"), false);
+        todayRb.setOpaque(false); allRb.setOpaque(false);
+        todayRb.setForeground(UiTheme.text(dark)); allRb.setForeground(UiTheme.text(dark));
+        todayRb.setFont(UiTheme.uiFont(Font.BOLD, 13)); allRb.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        ButtonGroup bg = new ButtonGroup();
+        bg.add(todayRb); bg.add(allRb);
+
+        Runnable reloadRows = () -> {
+            tm.setRowCount(0);
+            shown.clear();
+            java.time.LocalDate today = java.time.LocalDate.now();
+            double sum = 0.0;
+            for (LaborPayment lp : store.laborPayments) {
+                if (todayRb.isSelected() && !Models.parseIso(lp.paidAt).toLocalDate().equals(today)) {
+                    continue;
+                }
+                shown.add(lp);
+                sum += lp.amount;
+                tm.addRow(new Object[]{lp.voucherNo, lp.workerName, DT_FMT.format(Models.parseIso(lp.paidAt)), UiTheme.money(lp.amount), lp.notes});
+            }
+            summaryLbl.setText(shown.size() + " " + s.t("ගෙවීම්", "payments") + "  •  Rs. " + UiTheme.money(sum));
+        };
+        todayRb.addActionListener(e -> reloadRows.run());
+        allRb.addActionListener(e -> reloadRows.run());
+        reloadRows.run();
+
+        JPanel topBar = new JPanel(new BorderLayout(8, 0));
+        topBar.setOpaque(false);
+        JPanel filterBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        filterBtns.setOpaque(false);
+        filterBtns.add(todayRb);
+        filterBtns.add(allRb);
+        topBar.add(filterBtns, BorderLayout.WEST);
+        topBar.add(summaryLbl, BorderLayout.EAST);
+        root.add(topBar, BorderLayout.NORTH);
+
         JTable table = new JTable(tm);
         UiTheme.styleTable(table, dark, 3);
         root.add(UiTheme.styledScroll(table, dark), BorderLayout.CENTER);
@@ -741,8 +780,8 @@ public final class PosBillingPanel extends JPanel {
         JButton printBtn = UiTheme.primaryButton(s.print());
         printBtn.addActionListener(e -> {
             int row = table.getSelectedRow();
-            if (row < 0 || row >= store.laborPayments.size()) return;
-            LaborPayment lp = store.laborPayments.get(row);
+            if (row < 0 || row >= shown.size()) return;
+            LaborPayment lp = shown.get(row);
             ReceiptPrinter.showPreviewDialog(dlg, store,
                     ReceiptPrinter.renderLaborReceipt(lp, store.settings, s), lp.voucherNo);
         });

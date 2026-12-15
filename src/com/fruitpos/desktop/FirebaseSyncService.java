@@ -37,9 +37,26 @@ import java.util.concurrent.TimeUnit;
  */
 public final class FirebaseSyncService {
     private static final String ANDROID_PACKAGE = "com.fruitpos.fruit_wholesale_pos";
-    public static final String DEFAULT_PROJECT_ID = "fruit-wholesale-pos";
-    public static final String DEFAULT_API_KEY = "AIzaSyCcjm8gtpFaK6TdTKCQRwb5_dVLSv-rLlQ";
+    private static final Properties BUILT_IN_DEFAULTS = loadBuiltInDefaults();
+    public static final String DEFAULT_PROJECT_ID =
+            BUILT_IN_DEFAULTS.getProperty("project_id", "fruit-wholesale-pos").trim();
+    private static final String DEFAULT_API_KEY =
+            BUILT_IN_DEFAULTS.getProperty("api_key", "").trim();
     private static final String DEFAULT_LICENSE_PROJECT_ID = DEFAULT_PROJECT_ID;
+
+    private static Properties loadBuiltInDefaults() {
+        Properties props = new Properties();
+        try (java.io.InputStream is = FirebaseSyncService.class.getResourceAsStream("firebase_defaults.properties")) {
+            if (is != null) {
+                props.load(new java.io.InputStreamReader(is, StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {}
+        return props;
+    }
+
+    public static boolean hasBuiltInApiKey() {
+        return !DEFAULT_API_KEY.isEmpty();
+    }
     private static final int ROWS_PER_CHUNK = 250;
     private static final String[] TABLES = {
             "fruit_catalog",

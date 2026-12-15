@@ -5,6 +5,10 @@ dist/
 *.jar
 *.exe
 
+# Local Firebase credentials (injected at build time via GitHub Secrets or local file)
+firebase_defaults.properties
+google-services.json
+
 # IDE & OS files
 .idea/
 .vscode/

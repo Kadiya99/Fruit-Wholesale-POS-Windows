@@ -307,10 +307,12 @@ public final class PosDesktopTest {
         Path tmp = Files.createTempDirectory("fruit_pos_v116_test_");
         DataStore store = new DataStore(tmp);
 
-        // 1. Built-in default Firebase DB configured out of the box (no manual google-services.json import needed)
-        assertTrue(store.firebase.isConfigured(), "Firebase must be pre-configured by default on Windows");
+        // 1. Built-in default Firebase DB configured out of the box when firebase_defaults.properties is bundled
         assertTrue(FirebaseSyncService.DEFAULT_PROJECT_ID.equals(store.firebase.projectId),
                 "Default Firebase project must be fruit-wholesale-pos");
+        if (FirebaseSyncService.hasBuiltInApiKey()) {
+            assertTrue(store.firebase.isConfigured(), "Firebase must be pre-configured by default when bundled");
+        }
 
         // 2. Old Credit History entry updates customer balance & persists across backup round-trip
         Customer cust = store.addCustomer("Ruwan", "0779998888", "Ruwan Mart", 100000);

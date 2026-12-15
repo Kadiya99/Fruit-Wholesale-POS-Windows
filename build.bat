@@ -12,6 +12,9 @@ if errorlevel 1 exit /b 1
 if exist "src\com\fruitpos\desktop\app_logo.png" (
   copy /Y "src\com\fruitpos\desktop\app_logo.png" "build\classes\com\fruitpos\desktop\app_logo.png" >nul
 )
+if exist "firebase_defaults.properties" (
+  copy /Y "firebase_defaults.properties" "build\classes\com\fruitpos\desktop\firebase_defaults.properties" >nul
+)
 
 echo Running automated tests...
 java -cp "build\classes" com.fruitpos.desktop.PosDesktopTest

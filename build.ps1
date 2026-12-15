@@ -20,6 +20,10 @@ $LogoSrc = Join-Path $SrcDir "com\fruitpos\desktop\app_logo.png"
 if (Test-Path $LogoSrc) {
   Copy-Item -Force $LogoSrc (Join-Path $BuildDir "com\fruitpos\desktop\app_logo.png")
 }
+$FbDefaults = Join-Path $Root "firebase_defaults.properties"
+if (Test-Path $FbDefaults) {
+  Copy-Item -Force $FbDefaults (Join-Path $BuildDir "com\fruitpos\desktop\firebase_defaults.properties")
+}
 
 Write-Host "Running automated tests..."
 & java -cp $BuildDir com.fruitpos.desktop.PosDesktopTest
