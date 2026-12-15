@@ -170,7 +170,7 @@ public final class PhoneSignInDialog extends JDialog {
                             errorLbl.setText("Your license plan was removed by admin. Contact " + LicenseEngine.LICENSE_SMS_NUMBER + " to renew.");
                             return;
                         }
-                        String foundKey = rec == null ? "" : MiniJson.str(rec, "license_key", "").trim().toUpperCase();
+                        String foundKey = rec == null ? "" : MiniJson.str(rec, "license_key", "").trim();
                         String foundPhone = rec == null ? "" : MiniJson.str(rec, "phone", "").trim();
                         if (!foundKey.isEmpty()) {
                             keyF.setText(foundKey);

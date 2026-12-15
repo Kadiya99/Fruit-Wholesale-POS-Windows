@@ -550,12 +550,22 @@ public final class ReportsPanel extends JPanel {
         }
     }
 
-    private static String csvEscape(String s) {
+    static String csvEscape(String s) {
         if (s == null) return "";
-        if (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r")) {
-            return "\"" + s.replace("\"", "\"\"") + "\"";
+        String val = s;
+        if (!val.isEmpty()) {
+            char first = val.charAt(0);
+            boolean isSignedNumber = (first == '-' || first == '+')
+                    && val.matches("^[+-]?\\d+(\\.\\d+)?$");
+            if (!isSignedNumber && (first == '=' || first == '+' || first == '-'
+                    || first == '@' || first == '\t' || first == '\r')) {
+                val = "'" + val;
+            }
         }
-        return s;
+        if (val.contains(",") || val.contains("\"") || val.contains("\n") || val.contains("\r")) {
+            return "\"" + val.replace("\"", "\"\"") + "\"";
+        }
+        return val;
     }
 
     private void showBriefHistoryDialog(String title, List<String> lines) {

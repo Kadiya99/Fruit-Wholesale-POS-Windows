@@ -727,14 +727,37 @@ public final class ReceiptPrinter {
     }
 
     /**
+     * Strictly validates a Windows printer port / share path so malicious settings
+     * cannot overwrite arbitrary local files. Allows only:
+     * COM1..COM256, LPT1..LPT9, \\.\COMn, \\.\LPTn, or \\host\share.
+     */
+    public static String validateAndNormalizeUsbPort(String portPath) {
+        String port = portPath == null ? "" : portPath.trim();
+        if (port.isEmpty()) return "";
+        if (port.contains("..")) {
+            throw new IllegalArgumentException("Invalid USB printer port path.");
+        }
+        if (port.matches("(?i)^(COM|LPT)\\d{1,3}$")) {
+            return "\\\\.\\" + port.toUpperCase(Locale.ROOT);
+        }
+        if (port.matches("(?i)^\\\\\\\\\\.\\\\(COM|LPT)\\d{1,3}$")) {
+            return "\\\\.\\" + port.substring(4).toUpperCase(Locale.ROOT);
+        }
+        if (port.matches("^\\\\\\\\[A-Za-z0-9._-]+\\\\[A-Za-z0-9._ -]+$")) {
+            return port;
+        }
+        throw new IllegalArgumentException(
+                "Invalid USB port path. Use a COM/LPT port (e.g. COM3, \\\\.\\COM3) or printer share (\\\\localhost\\POS80).");
+    }
+
+    /**
      * Sends raw ESC/POS raster bytes + auto-cut directly to a USB Thermal Printer:
      * 1) If portPath is provided (e.g., COM3, \\.\COM3, \\localhost\POS80), writes directly to the port.
      * 2) Otherwise sends RAW bytes via Windows USB Print Spooler (DocFlavor.BYTE_ARRAY.AUTOSENSE).
      */
     public static void printUsbRawEscPos(String printerName, String portPath, byte[] escPosBytes) throws Exception {
-        String port = portPath == null ? "" : portPath.trim();
-        if (!port.isEmpty()) {
-            String normalized = port.matches("(?i)^COM\\d+$") ? ("\\\\.\\" + port.toUpperCase()) : port;
+        String normalized = validateAndNormalizeUsbPort(portPath);
+        if (!normalized.isEmpty()) {
             try (FileOutputStream fos = new FileOutputStream(normalized)) {
                 int chunk = 4096;
                 for (int off = 0; off < escPosBytes.length; off += chunk) {

@@ -232,7 +232,7 @@ public final class MainFrame extends JFrame {
 
         lockBtn = (UiTheme.RoundedButton) UiTheme.secondaryButton("Lock");
         lockBtn.addActionListener(e -> {
-            if (store.isFullAccess() && store.settings.appLockEnabled && !store.settings.appLockPin.isEmpty()) {
+            if (store.isFullAccess() && store.settings.appLockEnabled && DataStore.isPinConfigured(store.settings.appLockPin)) {
                 promptPinUnlock();
             } else {
                 JOptionPane.showMessageDialog(this, "Enable 4-Digit PIN App Lock in Settings first (Full Access).");
@@ -289,7 +289,7 @@ public final class MainFrame extends JFrame {
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_L, InputEvent.CTRL_DOWN_MASK), "lock_app");
         rp.getActionMap().put("lock_app", new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) {
-                if (store.isFullAccess() && store.settings.appLockEnabled && !store.settings.appLockPin.isEmpty()) {
+                if (store.isFullAccess() && store.settings.appLockEnabled && DataStore.isPinConfigured(store.settings.appLockPin)) {
                     promptPinUnlock();
                 }
             }
@@ -425,13 +425,36 @@ public final class MainFrame extends JFrame {
     }
 
     private void promptPinUnlock() {
+        int failedAttempts = 0;
+        long lockoutUntilMs = 0L;
         while (true) {
+            long now = System.currentTimeMillis();
+            if (now < lockoutUntilMs) {
+                long secs = ((lockoutUntilMs - now) / 1000L) + 1L;
+                JOptionPane.showMessageDialog(this,
+                        "Too many incorrect PIN attempts. Please wait " + secs + " seconds.",
+                        "Temporarily Locked", JOptionPane.WARNING_MESSAGE);
+                try { Thread.sleep(1000L); } catch (InterruptedException ignored) {}
+                continue;
+            }
             JPasswordField pf = new JPasswordField();
             int ok = JOptionPane.showConfirmDialog(this, pf, "App Locked — Enter 4-Digit PIN",
                     JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
             if (ok != JOptionPane.OK_OPTION) System.exit(0);
-            if (store.settings.appLockPin.equals(new String(pf.getPassword()).trim())) return;
-            JOptionPane.showMessageDialog(this, "Incorrect PIN. Try again.", "Locked", JOptionPane.ERROR_MESSAGE);
+            String entered = new String(pf.getPassword()).trim();
+            if (store.verifyAppLockPin(entered)) return;
+            failedAttempts++;
+            if (failedAttempts >= 5) {
+                lockoutUntilMs = System.currentTimeMillis() + 30_000L;
+                failedAttempts = 0;
+                JOptionPane.showMessageDialog(this,
+                        "Too many wrong attempts. Locked for 30 seconds.",
+                        "Locked", JOptionPane.ERROR_MESSAGE);
+            } else {
+                JOptionPane.showMessageDialog(this,
+                        "Incorrect PIN (" + (5 - failedAttempts) + " attempts left).",
+                        "Locked", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 
@@ -457,7 +480,7 @@ public final class MainFrame extends JFrame {
                 frame.refreshAll();
             }
             frame.setVisible(true);
-            if (store.isFullAccess() && store.settings.appLockEnabled && !store.settings.appLockPin.isEmpty()) {
+            if (store.isFullAccess() && store.settings.appLockEnabled && DataStore.isPinConfigured(store.settings.appLockPin)) {
                 frame.promptPinUnlock();
             }
         });

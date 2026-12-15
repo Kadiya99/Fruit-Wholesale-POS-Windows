@@ -16,6 +16,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -145,8 +151,35 @@ public final class FirebaseSyncService {
             m.put("refresh_token", refreshToken);
             m.put("token_expires_at_ms", tokenExpiresAtMs);
             Files.writeString(configFile, MiniJson.stringify(m, true), StandardCharsets.UTF_8);
+            restrictFileToCurrentUser(configFile);
         } catch (Exception e) {
             AppLogger.get().error("Firebase", "Failed to save firebase_config.json", e);
+        }
+    }
+
+    /** Restricts sensitive token/credential files to the current OS user only (NTFS ACL / POSIX 0600). */
+    public static void restrictFileToCurrentUser(Path file) {
+        try {
+            AclFileAttributeView aclView = Files.getFileAttributeView(file, AclFileAttributeView.class);
+            if (aclView != null) {
+                UserPrincipal owner = Files.getOwner(file);
+                if (owner != null) {
+                    AclEntry entry = AclEntry.newBuilder()
+                            .setType(AclEntryType.ALLOW)
+                            .setPrincipal(owner)
+                            .setPermissions(EnumSet.allOf(AclEntryPermission.class))
+                            .build();
+                    aclView.setAcl(Collections.singletonList(entry));
+                }
+                return;
+            }
+            Set<PosixFilePermission> perms = EnumSet.of(
+                    PosixFilePermission.OWNER_READ,
+                    PosixFilePermission.OWNER_WRITE
+            );
+            Files.setPosixFilePermissions(file, perms);
+        } catch (Exception ignored) {
+            // Non-fatal on filesystems that don't support ACLs or POSIX permissions
         }
     }
 
@@ -654,7 +687,8 @@ public final class FirebaseSyncService {
     public CrossDeviceRoomInfo fetchCrossDeviceRoom(String phone) throws Exception {
         String phoneKey = normalizePhoneDigits(phone);
         if (phoneKey.isEmpty()) return null;
-        Map<String, Object> doc = getFirestoreDoc(phoneSyncBaseUrl(phoneKey), null);
+        String token = ensureValidIdToken();
+        Map<String, Object> doc = getFirestoreDoc(phoneSyncBaseUrl(phoneKey), token);
         if (doc == null) return null;
         return parseCrossDeviceRoom(doc, phoneKey);
     }
@@ -722,8 +756,9 @@ public final class FirebaseSyncService {
             throw new IllegalStateException("Sign in with a valid phone number first.");
         }
 
+        String token = ensureValidIdToken();
         String baseDoc = phoneSyncBaseUrl(phoneKey);
-        Map<String, Object> existingDoc = getFirestoreDoc(baseDoc, null);
+        Map<String, Object> existingDoc = getFirestoreDoc(baseDoc, token);
         CrossDeviceRoomInfo existingInfo = existingDoc != null ? parseCrossDeviceRoom(existingDoc, phoneKey) : null;
 
         String nowUtc = Instant.now().toString();
@@ -739,6 +774,7 @@ public final class FirebaseSyncService {
 
         Map<String, Object> backup = store.exportFullBackupMap(false);
         Map<String, Object> root = new LinkedHashMap<>();
+        root.put("owner_uid", uid);
         root.put("phone", phone.trim());
         root.put("phone_normalized", phoneKey);
         root.put("main_device_id", effMainId);
@@ -750,7 +786,7 @@ public final class FirebaseSyncService {
         root.put("schema_version", backup.get("schema_version"));
         root.put("shop_settings", backup.get("shop_settings"));
         root.put("linked_devices", linkedMap);
-        patchFirestoreDoc(baseDoc, root, null);
+        patchFirestoreDoc(baseDoc, root, token);
 
         for (String table : TABLES) {
             Object raw = backup.get(table);
@@ -768,7 +804,7 @@ public final class FirebaseSyncService {
             meta.put("row_count", rows.size());
             meta.put("chunk_count", totalChunks);
             meta.put("updated_at", nowUtc);
-            patchFirestoreDoc(tableDocUrl, meta, null);
+            patchFirestoreDoc(tableDocUrl, meta, token);
 
             for (int c = 0; c < totalChunks; c++) {
                 int start = c * ROWS_PER_CHUNK;
@@ -776,16 +812,16 @@ public final class FirebaseSyncService {
                 Map<String, Object> chunkDoc = new LinkedHashMap<>();
                 chunkDoc.put("index", c);
                 chunkDoc.put("rows", rows.subList(start, end));
-                patchFirestoreDoc(tableDocUrl + "/chunks/chunk_" + c, chunkDoc, null);
+                patchFirestoreDoc(tableDocUrl + "/chunks/chunk_" + c, chunkDoc, token);
             }
 
-            List<String> existingNames = listChunkDocumentIds(tableDocUrl + "/chunks", null);
+            List<String> existingNames = listChunkDocumentIds(tableDocUrl + "/chunks", token);
             for (String docId : existingNames) {
                 if (docId.startsWith("chunk_")) {
                     try {
                         int idx = Integer.parseInt(docId.substring("chunk_".length()));
                         if (idx >= totalChunks) {
-                            deleteFirestoreDoc(tableDocUrl + "/chunks/" + docId, null);
+                            deleteFirestoreDoc(tableDocUrl + "/chunks/" + docId, token);
                         }
                     } catch (NumberFormatException ignored) {}
                 }
@@ -814,8 +850,9 @@ public final class FirebaseSyncService {
             throw new IllegalStateException("Sign in with a valid phone number first.");
         }
 
+        String token = ensureValidIdToken();
         String baseDoc = phoneSyncBaseUrl(phoneKey);
-        Map<String, Object> accountData = getFirestoreDoc(baseDoc, null);
+        Map<String, Object> accountData = getFirestoreDoc(baseDoc, token);
         if (accountData == null) {
             throw new IllegalStateException("No shared cross-device database found yet for phone " + phone + ".");
         }
@@ -830,7 +867,7 @@ public final class FirebaseSyncService {
 
         for (String table : TABLES) {
             String chunksUrl = baseDoc + "/tables/" + table + "/chunks";
-            List<Map<String, Object>> chunkDocs = listFirestoreDocs(chunksUrl, null);
+            List<Map<String, Object>> chunkDocs = listFirestoreDocs(chunksUrl, token);
             chunkDocs.sort(Comparator.comparingInt(m -> MiniJson.numInt(m, "index", 0)));
             List<Map<String, Object>> allRows = new ArrayList<>();
             for (Map<String, Object> cd : chunkDocs) {
@@ -859,7 +896,7 @@ public final class FirebaseSyncService {
         try {
             Map<String, Object> maskDoc = new LinkedHashMap<>();
             maskDoc.put("linked_devices", updatedLinked);
-            patchFirestoreDoc(baseDoc + "?updateMask.fieldPaths=linked_devices", maskDoc, null);
+            patchFirestoreDoc(baseDoc + "?updateMask.fieldPaths=linked_devices", maskDoc, token);
         } catch (Exception ignored) {}
 
         CrossDeviceRoomInfo refreshed = new CrossDeviceRoomInfo(
@@ -1005,7 +1042,7 @@ public final class FirebaseSyncService {
 
     public String fetchCloudLicenseKey(String deviceId) {
         Map<String, Object> plain = fetchCloudLicenseRecord(deviceId);
-        return plain == null ? "" : MiniJson.str(plain, "license_key", "").trim().toUpperCase();
+        return plain == null ? "" : MiniJson.str(plain, "license_key", "").trim();
     }
 
     public void upsertCloudLicense(String deviceId, String phone, String licenseKey, String expiryDate) {
@@ -1021,7 +1058,10 @@ public final class FirebaseSyncService {
             String statusOverride, int planDays, String planLabel, boolean trialUsed) {
         String norm = LicenseEngine.normalizeDeviceId(deviceId);
         if (norm.isEmpty()) return;
-        String cleanKey = licenseKey == null ? "" : licenseKey.trim().toUpperCase();
+        String trimmedKey = licenseKey == null ? "" : licenseKey.trim();
+        String cleanKey = trimmedKey.toUpperCase().startsWith("FW3-")
+                ? "FW3-" + trimmedKey.substring(4)
+                : trimmedKey.toUpperCase();
         boolean isIssued = !cleanKey.isEmpty();
         String nowIso = LocalDateTime.now().withNano(0).toString();
         try {
@@ -1367,11 +1407,30 @@ public final class FirebaseSyncService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
     }
 
-    private static String htmlPage(String title, String message) {
-        return "<!doctype html><html><head><meta charset='utf-8'><title>" + title + "</title>"
+    public static String escapeHtml(String text) {
+        if (text == null) return "";
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '&' -> sb.append("&amp;");
+                case '<' -> sb.append("&lt;");
+                case '>' -> sb.append("&gt;");
+                case '"' -> sb.append("&quot;");
+                case '\'' -> sb.append("&#x27;");
+                default -> sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    static String htmlPage(String title, String message) {
+        String safeTitle = escapeHtml(title);
+        String safeMessage = escapeHtml(message);
+        return "<!doctype html><html><head><meta charset='utf-8'><title>" + safeTitle + "</title>"
                 + "<style>body{font-family:Segoe UI,sans-serif;background:#f1f5f3;display:flex;align-items:center;"
                 + "justify-content:center;height:100vh;margin:0}.card{background:#fff;padding:32px 40px;border-radius:14px;"
                 + "box-shadow:0 8px 28px rgba(0,0,0,.08);text-align:center;max-width:440px}h2{color:#167a48;margin-top:0}</style>"
-                + "</head><body><div class='card'><h2>" + title + "</h2><p>" + message + "</p></div></body></html>";
+                + "</head><body><div class='card'><h2>" + safeTitle + "</h2><p>" + safeMessage + "</p></div></body></html>";
     }
 }

@@ -4,6 +4,31 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.2.0] — 2026-12-16
+
+### 🔐 Major Security Hardening
+- **Asymmetric ECDSA P-256 Offline License Keys (`FW3`)**:
+  - Upgraded `LicenseEngine` to verify **ECDSA P-256** (`SHA256withECDSAinP1363Format`) `FW3` keys using only the embedded public key (100% cross-compatible with `POS License` & Android POS).
+  - Auto-trials now use `TRIAL-YYYYMMDD-...` keys strictly capped to ≤ 7 days, with backward compatibility for active v1/v2 keys through `2027-12-16`.
+- **Authenticated Cross-Device Sync & Hardened Firestore Rules**:
+  - Cross-Device Sync now requires Firebase sign-in, sends `Authorization: Bearer <idToken>` on every request, and binds rooms to `owner_uid` so no other account can access or overwrite your shop data.
+- **Salted SHA-256 App Lock PINs, Lockout & Backup Exclusion**:
+  - 4-digit App Lock PINs are stored as salted SHA-256 hashes (auto-migrating legacy plaintext PINs on unlock), stripped from all exported backups, and protected by a **30-second cooldown after 5 wrong attempts**.
+- **Updater, USB Port, OAuth, Token ACL, Image & CSV Hardening**:
+  - Auto-updater enforces HTTPS GitHub download hosts, sanitizes filenames, verifies path containment, and blocks unsafe batch shell metacharacters before generating `.bat` restart scripts.
+  - Restricted direct USB raw port writes strictly to `COMn`, `LPTn`, `\\.\COMn`, `\\.\LPTn`, or `\\host\share` and stripped `usb_port_path` from backups.
+  - HTML-escaped local OAuth callback responses to prevent reflected HTML/XSS.
+  - Restricted `firebase_config.json` permissions to the current Windows user (NTFS ACL / POSIX `0600`).
+  - Whitelisted branding image extensions strictly to `.png`, `.jpg`, `.jpeg`, and `.webp`.
+  - Neutralized CSV formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) in exported Excel reports.
+  - Moved built-in `FIREBASE_API_KEY` out of source code into build-time `firebase_defaults.properties` (GitHub Secret).
+
+### ✨ New Features & Improvements
+- **Today's Payments Filter in Other Payments History**: Added a **Today / All** toggle in Other Payments History with live filtered totals.
+- **CI/CD Upgrade**: Upgraded GitHub Actions workflow to Node 24 (`actions/checkout@v6`, `actions/setup-java@v5`, `actions/upload-artifact@v6`).
+
+---
+
 ## [v1.1.6] — 2026-12-15
 
 ### ✨ New Features & Improvements

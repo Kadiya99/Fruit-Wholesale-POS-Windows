@@ -18,7 +18,8 @@ public final class PosDesktopTest {
         testFirebaseConfigParsingAndFirestoreCodec();
         testV115Features();
         testV116Features();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (6/6)!");
+        testSecurityHardening();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (7/7)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -350,6 +351,85 @@ public final class PosDesktopTest {
         assertTrue(store2.sales.get(0).isCheque && store2.sales.get(0).includePreviousBalance,
                 "Cheque and previous balance flags must restore from backup");
         assertTrue(AppUpdateService.compareVersions("1.1.6", "1.1.5") > 0, "1.1.6 must be newer than 1.1.5");
+    }
+
+    private static void testSecurityHardening() throws Exception {
+        // 1. Cross-language ECDSA P-256 verification: verify REAL Dart-signed FW3 key using Java 17!
+        String dartSignedFw3 = "FW3-20281216-tZWx8Z0OOoN_FNMbAPYKhkJjWiT6PpXr4LmLfZ6MFrpTsMkk8iEXCBcfgH3M4Kqu79615S6PB3xs7IqFOv7AOg";
+        LicenseEngine.VerificationResult fw3Ok = LicenseEngine.verify(
+                "testdevice000001", dartSignedFw3, LocalDate.of(2027, 12, 17));
+        assertTrue(fw3Ok.isFullAccess() && fw3Ok.daysRemaining == 365,
+                "Java 17 must verify Dart-signed ECDSA P-256 FW3 key! Got status=" + fw3Ok.status);
+
+        // Tampered FW3 key & wrong device must be rejected
+        String tampered = dartSignedFw3.substring(0, dartSignedFw3.length() - 1) + "A";
+        assertTrue(LicenseEngine.verify("TESTDEVICE000001", tampered, LocalDate.of(2027, 12, 17)).isInvalid(),
+                "Tampered FW3 signature must be rejected");
+        assertTrue(LicenseEngine.verify("WRONGDEVICE00001", dartSignedFw3, LocalDate.of(2027, 12, 17)).isInvalid(),
+                "FW3 key for wrong device must be rejected");
+
+        // 2. Auto-trial key strictly capped at <= 7 days & legacy cutoff after 2027-12-16
+        String trial = LicenseEngine.generateAutoTrialKey("TESTDEVICE000001", LocalDate.of(2026, 12, 16));
+        assertTrue(trial.startsWith("TRIAL-20261223-"), "Auto-trial key must start with TRIAL-20261223-");
+        assertTrue(LicenseEngine.verify("TESTDEVICE000001", trial, LocalDate.of(2026, 12, 16)).isFullAccess(),
+                "Auto-trial key must be valid within 7 days");
+        String legacyAfterCutoff = LicenseEngine.generateLicenseKey("TESTDEVICE000001", LocalDate.of(2027, 1, 1), 365);
+        assertTrue(LicenseEngine.verify("TESTDEVICE000001", legacyAfterCutoff, LocalDate.of(2027, 1, 1)).isInvalid(),
+                "Legacy symmetric key expiring after 2027-12-16 must be rejected");
+
+        // 3. Salted SHA-256 PIN hashing, auto-migration & backup exclusion
+        Path tmp = Files.createTempDirectory("fruit_pos_sec_test_");
+        DataStore store = new DataStore(tmp);
+        String hashedPin = DataStore.hashPin("4826");
+        assertTrue(hashedPin.startsWith(DataStore.PIN_HASH_PREFIX) && !hashedPin.contains("4826"),
+                "PIN must be salted SHA-256 hashed");
+        assertTrue(DataStore.verifyStoredPin("4826", hashedPin) && !DataStore.verifyStoredPin("0000", hashedPin),
+                "Hashed PIN verification failed");
+        store.settings.appLockEnabled = true;
+        store.settings.appLockPin = "1234"; // legacy plaintext PIN
+        assertTrue(store.verifyAppLockPin("1234"), "Legacy plaintext PIN must verify once");
+        assertTrue(store.settings.appLockPin.startsWith(DataStore.PIN_HASH_PREFIX),
+                "Legacy plaintext PIN must auto-migrate to salted hash");
+
+        store.settings.usbPortPath = "COM3";
+        @SuppressWarnings("unchecked")
+        Map<String, Object> bkSettings = (Map<String, Object>) store.exportFullBackupMap(false).get("shop_settings");
+        assertTrue(!bkSettings.containsKey("app_lock_pin") && !bkSettings.containsKey("app_lock_enabled"),
+                "Exported backup must exclude PIN fields");
+        assertTrue(!bkSettings.containsKey("usb_port_path"),
+                "Exported backup must exclude local usb_port_path");
+
+        // 4. Strict USB port validation (blocks arbitrary file overwrite!)
+        assertTrue("\\\\.\\COM3".equals(ReceiptPrinter.validateAndNormalizeUsbPort("com3")), "COM3 normalization failed");
+        assertTrue("\\\\localhost\\POS80".equals(ReceiptPrinter.validateAndNormalizeUsbPort("\\\\localhost\\POS80")),
+                "Printer share validation failed");
+        boolean rejectedArbitraryPath = false;
+        try {
+            ReceiptPrinter.validateAndNormalizeUsbPort("C:\\Users\\evil\\Desktop\\pwn.txt");
+        } catch (IllegalArgumentException expected) {
+            rejectedArbitraryPath = true;
+        }
+        assertTrue(rejectedArbitraryPath, "Arbitrary file path must be rejected as USB port");
+
+        // 5. Auto-updater HTTPS host & filename sanitization
+        assertTrue(AppUpdateService.isTrustedDownloadUrl("https://github.com/Kadiya99/Fruit-Wholesale-POS-Windows/releases/download/v1.1.7/app.exe"),
+                "GitHub HTTPS URL must be trusted");
+        assertTrue(!AppUpdateService.isTrustedDownloadUrl("http://github.com/x.jar"), "HTTP URL must be rejected");
+        assertTrue(!AppUpdateService.isTrustedDownloadUrl("https://evil.example.com/app.exe"), "Untrusted host must be rejected");
+        assertTrue(!AppUpdateService.sanitizeUpdateFileName("..\\..\\evil&calc.jar", "1.1.7").contains("&"),
+                "Unsafe shell chars must be stripped from update filename");
+
+        // 6. OAuth HTML escaping & CSV formula injection protection & image ext whitelist
+        String escaped = FirebaseSyncService.escapeHtml("<script>alert('x')</script>");
+        assertTrue(!escaped.contains("<script>") && escaped.contains("&lt;script&gt;"), "HTML XSS escaping failed");
+        assertTrue("'=cmd|' /C calc'!A0".equals(ReportsPanel.csvEscape("=cmd|' /C calc'!A0")),
+                "CSV formula injection must be neutralized");
+        assertTrue("-1250.50".equals(ReportsPanel.csvEscape("-1250.50")),
+                "Negative numbers must remain unprefixed in CSV");
+        assertTrue(".png".equals(DataStore.sanitizeImageExtension(".bat")),
+                "Disallowed image extension must default to .png");
+        assertTrue(".webp".equals(DataStore.sanitizeImageExtension(".WEBP")),
+                "Allowed image extension must pass");
     }
 
     private static void assertTrue(boolean cond, String msg) {

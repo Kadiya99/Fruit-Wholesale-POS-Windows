@@ -369,7 +369,10 @@ public final class SettingsPanel extends JPanel {
         appLockCb.setOpaque(false);
         appLockCb.setFont(UiTheme.uiFont(Font.BOLD, 13));
         appLockCb.setForeground(UiTheme.text(dark));
-        JPasswordField pinF = new JPasswordField(cfg.appLockPin);
+        JPasswordField pinF = new JPasswordField("");
+        pinF.setToolTipText(DataStore.isPinConfigured(cfg.appLockPin)
+                ? "PIN is already set. Leave blank to keep existing PIN, or enter 4 digits to change."
+                : "Enter a 4-digit numeric PIN");
         UiTheme.styleField(pinF, dark);
 
         JPanel proCard = UiTheme.cardPanel(dark);
@@ -941,8 +944,17 @@ public final class SettingsPanel extends JPanel {
                 next.thermalLogoScale = (Integer) logoScaleCb.getSelectedItem();
                 next.autoRefreshSeconds = refreshVals[Math.max(0, refreshCb.getSelectedIndex())];
                 next.appLockEnabled = appLockCb.isSelected();
-                next.appLockPin = new String(pinF.getPassword()).trim();
-                if (next.appLockEnabled && next.appLockPin.length() != 4) {
+                String typedPin = new String(pinF.getPassword()).trim();
+                if (!typedPin.isEmpty()) {
+                    if (!typedPin.matches("^\\d{4}$")) {
+                        JOptionPane.showMessageDialog(this, "Enter a valid 4-digit numeric PIN.");
+                        return;
+                    }
+                    next.appLockPin = DataStore.hashPin(typedPin);
+                } else {
+                    next.appLockPin = store.settings.appLockPin;
+                }
+                if (next.appLockEnabled && !DataStore.isPinConfigured(next.appLockPin)) {
                     JOptionPane.showMessageDialog(this, "Enter a 4-digit PIN to enable App Lock.");
                     return;
                 }

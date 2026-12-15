@@ -81,6 +81,41 @@ public final class AppUpdateService {
         return out;
     }
 
+    public static boolean isTrustedDownloadUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(Locale.ROOT);
+            return h.equals("github.com")
+                    || h.endsWith(".github.com")
+                    || h.equals("githubusercontent.com")
+                    || h.endsWith(".githubusercontent.com");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static String sanitizeUpdateFileName(String rawName, String version) {
+        String safeVer = (version == null ? "latest" : version).replaceAll("[^A-Za-z0-9._-]", "_");
+        String fallback = "FruitWholesalePOS-v" + safeVer + ".jar";
+        if (rawName == null || rawName.trim().isEmpty()) return fallback;
+        String base = Paths.get(rawName.trim()).getFileName().toString();
+        String cleaned = base.replaceAll("[^A-Za-z0-9._-]", "_");
+        String low = cleaned.toLowerCase(Locale.ROOT);
+        if (cleaned.isEmpty() || cleaned.contains("..") || (!low.endsWith(".exe") && !low.endsWith(".jar"))) {
+            return fallback;
+        }
+        return cleaned;
+    }
+
+    private static boolean hasUnsafeBatchChars(String path) {
+        if (path == null || path.isEmpty()) return true;
+        return path.matches(".*[&|<>%^!\"';\\r\\n].*");
+    }
+
     public static boolean isNewer(ReleaseInfo info) {
         return info != null && info.version != null && compareVersions(info.version, Models.APP_VERSION) > 0;
     }
@@ -262,11 +297,16 @@ public final class AppUpdateService {
 
             new SwingWorker<Path, Integer>() {
                 @Override protected Path doInBackground() throws Exception {
-                    Path updatesDir = store.dataDir.resolve("updates");
+                    if (!isTrustedDownloadUrl(rel.jarDownloadUrl)) {
+                        throw new SecurityException("Refused untrusted update download URL.");
+                    }
+                    Path updatesDir = store.dataDir.resolve("updates").normalize();
                     Files.createDirectories(updatesDir);
-                    String name = !rel.jarFileName.isEmpty()
-                            ? rel.jarFileName : ("FruitWholesalePOS-v" + rel.version + ".jar");
-                    Path dest = updatesDir.resolve(name);
+                    String name = sanitizeUpdateFileName(rel.jarFileName, rel.version);
+                    Path dest = updatesDir.resolve(name).normalize();
+                    if (!dest.startsWith(updatesDir)) {
+                        throw new SecurityException("Unsafe update destination path.");
+                    }
 
                     HttpClient client = HttpClient.newBuilder()
                             .followRedirects(HttpClient.Redirect.ALWAYS)
@@ -277,6 +317,9 @@ public final class AppUpdateService {
                             .GET()
                             .build();
                     HttpResponse<InputStream> res = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                    if (!isTrustedDownloadUrl(res.uri().toString())) {
+                        throw new SecurityException("Redirected to untrusted download host: " + res.uri().getHost());
+                    }
                     if (res.statusCode() >= 400) {
                         throw new IOException("Download failed (HTTP " + res.statusCode() + ")");
                     }
@@ -353,18 +396,28 @@ public final class AppUpdateService {
             }
             Path running = Paths.get(AppUpdateService.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             if (Files.isRegularFile(running) && running.toString().toLowerCase().endsWith(".jar")) {
-                Path targetDir = running.getParent();
-                Path finalJar = targetDir.resolve(downloadedFile.getFileName());
-                Path runBat = targetDir.resolve("Run-POS.bat");
+                Path targetDir = running.getParent().normalize();
+                String safeJarName = sanitizeUpdateFileName(downloadedFile.getFileName().toString(), Models.APP_VERSION);
+                Path finalJar = targetDir.resolve(safeJarName).normalize();
+                if (!finalJar.startsWith(targetDir)) {
+                    throw new SecurityException("Unsafe target JAR path.");
+                }
+                Path runBat = targetDir.resolve("Run-POS.bat").normalize();
+                String dlPath = downloadedFile.toAbsolutePath().normalize().toString();
+                String finalPath = finalJar.toAbsolutePath().normalize().toString();
+                String runBatPath = runBat.toAbsolutePath().normalize().toString();
+                if (hasUnsafeBatchChars(dlPath) || hasUnsafeBatchChars(finalPath) || hasUnsafeBatchChars(runBatPath)) {
+                    throw new SecurityException("Installation folder contains characters unsafe for auto-restart script. Please copy the downloaded update manually.");
+                }
                 Path bat = Files.createTempFile("update_fruit_pos_", ".bat");
                 String script = "@echo off\r\n"
                         + "timeout /t 2 /nobreak >nul\r\n"
-                        + "copy /Y \"" + downloadedFile.toAbsolutePath() + "\" \"" + finalJar.toAbsolutePath() + "\" >nul\r\n"
-                        + "if exist \"" + runBat.toAbsolutePath() + "\" (\r\n"
-                        + "  > \"" + runBat.toAbsolutePath() + "\" echo @echo off\r\n"
-                        + "  >> \"" + runBat.toAbsolutePath() + "\" echo start \"\" javaw -jar \"%%~dp0" + finalJar.getFileName() + "\"\r\n"
+                        + "copy /Y \"" + dlPath + "\" \"" + finalPath + "\" >nul\r\n"
+                        + "if exist \"" + runBatPath + "\" (\r\n"
+                        + "  > \"" + runBatPath + "\" echo @echo off\r\n"
+                        + "  >> \"" + runBatPath + "\" echo start \"\" javaw -jar \"%%~dp0" + safeJarName + "\"\r\n"
                         + ")\r\n"
-                        + "start \"\" javaw -Dfile.encoding=UTF-8 -jar \"" + finalJar.toAbsolutePath() + "\"\r\n"
+                        + "start \"\" javaw -Dfile.encoding=UTF-8 -jar \"" + finalPath + "\"\r\n"
                         + "del \"%~f0\"\r\n";
                 Files.writeString(bat, script, StandardCharsets.UTF_8);
                 new ProcessBuilder("cmd", "/c", "start", "", "/min", bat.toAbsolutePath().toString()).start();

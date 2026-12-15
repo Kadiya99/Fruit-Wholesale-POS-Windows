@@ -250,6 +250,9 @@ public final class DataStore {
             settingsMap.remove("cross_device_sync_enabled");
             settingsMap.remove("is_main_device");
             settingsMap.remove("last_cross_device_sync_at");
+            settingsMap.remove("app_lock_pin");
+            settingsMap.remove("app_lock_enabled");
+            settingsMap.remove("usb_port_path");
         }
         map.put("shop_settings", settingsMap);
 
@@ -283,6 +286,8 @@ public final class DataStore {
         String prevUsbName = settings.usbPrinterName;
         String prevUsbPort = settings.usbPortPath;
         String prevWinPr = settings.windowsPrinterName;
+        boolean prevAppLockEnabled = settings.appLockEnabled;
+        String prevAppLockPin = settings.appLockPin;
         boolean prevDark = settings.darkMode;
         boolean prevAmoled = settings.amoledMode;
 
@@ -406,6 +411,9 @@ public final class DataStore {
             settings.crossDeviceSyncEnabled = prevCrossSync;
             settings.isMainDevice = prevIsMain;
             settings.lastCrossDeviceSyncAt = prevLastCross;
+            settings.appLockEnabled = prevAppLockEnabled;
+            settings.appLockPin = prevAppLockPin;
+            settings.usbPortPath = prevUsbPort;
             if (prevAgreement) settings.userAgreementAccepted = true;
         }
         if (preserveLocalHardware) {
@@ -461,7 +469,7 @@ public final class DataStore {
             FirebaseSyncService.CloudLicenseLookup lookup = firebase.lookupCloudLicense(deviceId);
             Map<String, Object> cloud = lookup.record;
             String cloudStatus = cloud == null ? "" : MiniJson.str(cloud, "status", "");
-            String cloudKey = cloud == null ? "" : MiniJson.str(cloud, "license_key", "").trim().toUpperCase();
+            String cloudKey = cloud == null ? "" : MiniJson.str(cloud, "license_key", "").trim();
             boolean cloudTrialUsed = cloud != null && MiniJson.bool(cloud, "trial_used", false);
 
             if ("revoked".equalsIgnoreCase(cloudStatus)) {
@@ -567,12 +575,12 @@ public final class DataStore {
             if (!settings.licenseKey.isEmpty()) revokeLocalLicense();
             return false;
         }
-        String cloudKey = MiniJson.str(lookup.record, "license_key", "").trim().toUpperCase();
+        String cloudKey = MiniJson.str(lookup.record, "license_key", "").trim();
         if (cloudKey.isEmpty()) return false;
         LicenseEngine.VerificationResult res = LicenseEngine.verify(deviceId, cloudKey, LocalDate.now());
         if (!res.isFullAccess()) return false;
         synchronized (this) {
-            if (res.normalizedKey.equalsIgnoreCase(settings.licenseKey) && isFullAccess()) return true;
+            if (res.normalizedKey.equals(settings.licenseKey) && isFullAccess()) return true;
             settings.licenseKey = res.normalizedKey;
             recomputeLicense();
             save();
@@ -1551,18 +1559,81 @@ public final class DataStore {
         }
     }
 
+    public static final String PIN_HASH_PREFIX = "sha256_pin:";
+    private static final Set<String> ALLOWED_IMAGE_EXTS = new HashSet<>(
+            Arrays.asList(".png", ".jpg", ".jpeg", ".webp"));
+
+    public static String hashPin(String pin) {
+        try {
+            byte[] salt = new byte[8];
+            new java.security.SecureRandom().nextBytes(salt);
+            StringBuilder saltHex = new StringBuilder(16);
+            for (byte b : salt) saltHex.append(String.format("%02x", b));
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("POS_PIN:" + saltHex + ":" + pin).getBytes(StandardCharsets.UTF_8));
+            StringBuilder digestHex = new StringBuilder(64);
+            for (byte b : digest) digestHex.append(String.format("%02x", b));
+            return PIN_HASH_PREFIX + saltHex + ":" + digestHex;
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    public static boolean isPinConfigured(String stored) {
+        if (stored == null || stored.isEmpty()) return false;
+        return stored.startsWith(PIN_HASH_PREFIX) || stored.matches("^\\d{4}$");
+    }
+
+    public static boolean verifyStoredPin(String entered, String stored) {
+        if (entered == null || stored == null || stored.isEmpty()) return false;
+        if (stored.startsWith(PIN_HASH_PREFIX)) {
+            String[] parts = stored.substring(PIN_HASH_PREFIX.length()).split(":");
+            if (parts.length != 2) return false;
+            try {
+                byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(("POS_PIN:" + parts[0] + ":" + entered).getBytes(StandardCharsets.UTF_8));
+                StringBuilder hex = new StringBuilder(64);
+                for (byte b : digest) hex.append(String.format("%02x", b));
+                return java.security.MessageDigest.isEqual(
+                        hex.toString().getBytes(StandardCharsets.UTF_8),
+                        parts[1].getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return java.security.MessageDigest.isEqual(
+                entered.getBytes(StandardCharsets.UTF_8),
+                stored.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public synchronized boolean verifyAppLockPin(String entered) {
+        if (!verifyStoredPin(entered, settings.appLockPin)) return false;
+        if (!settings.appLockPin.startsWith(PIN_HASH_PREFIX)) {
+            settings.appLockPin = hashPin(entered);
+            save();
+        }
+        return true;
+    }
+
+    public static String sanitizeImageExtension(String rawExt) {
+        if (rawExt == null) return ".png";
+        String lower = rawExt.trim().toLowerCase(Locale.ROOT);
+        return ALLOWED_IMAGE_EXTS.contains(lower) ? lower : ".png";
+    }
+
     @SuppressWarnings("unchecked")
     private String restoreImageEntry(Object raw, String targetBase) {
         if (!(raw instanceof Map<?, ?>)) return null;
         Map<String, Object> m = (Map<String, Object>) raw;
         String b64 = MiniJson.str(m, "base64", "");
         if (b64.isEmpty()) return null;
-        String ext = MiniJson.str(m, "ext", ".png");
-        if (!ext.startsWith(".") || ext.length() > 6) ext = ".png";
+        String ext = sanitizeImageExtension(MiniJson.str(m, "ext", ".png"));
+        String safeBase = targetBase.replaceAll("[^A-Za-z0-9_-]", "_");
         try {
             Path dir = dataDir.resolve("branding");
             Files.createDirectories(dir);
-            Path dest = dir.resolve(targetBase + ext);
+            Path dest = dir.resolve(safeBase + ext).normalize();
+            if (!dest.startsWith(dir.normalize())) return null;
             Files.write(dest, Base64.getDecoder().decode(b64));
             return dest.toString();
         } catch (Exception e) {
