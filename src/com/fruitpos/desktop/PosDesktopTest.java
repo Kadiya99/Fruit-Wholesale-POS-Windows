@@ -430,6 +430,43 @@ public final class PosDesktopTest {
                 "Disallowed image extension must default to .png");
         assertTrue(".webp".equals(DataStore.sanitizeImageExtension(".WEBP")),
                 "Allowed image extension must pass");
+
+        // 7. v1.2.1 features: default branding, billFontScalePercent, PDF export & Clear Shop History
+        Models.ShopSettings defCfg = new Models.ShopSettings();
+        assertTrue(defCfg.showBrandingFooter, "App branding must be enabled by default");
+        assertTrue(defCfg.billFontScalePercent == 100, "Default billFontScalePercent must be 100");
+        defCfg.billFontScalePercent = 125;
+        Models.ShopSettings restoredCfg = Models.ShopSettings.fromMap(defCfg.toMap());
+        assertTrue(restoredCfg.billFontScalePercent == 125, "billFontScalePercent round-trip failed");
+        BufferedImage testImg = ReceiptPrinter.renderTestPrint(restoredCfg, new Strings("en"));
+        Path pdfOut = tmp.resolve("test_bill.pdf");
+        ReceiptPrinter.saveImageAsPdf(testImg, pdfOut.toFile());
+        byte[] pdfBytes = Files.readAllBytes(pdfOut);
+        assertTrue(pdfBytes.length > 200 && new String(pdfBytes, 0, 5, java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"),
+                "Pure-Java PDF export must produce valid %PDF- file");
+
+        Vendor cv = store.addVendor("ClearTestV", "0771234567", "Kandy");
+        Customer cc = store.addCustomer("ClearTestC", "0711234567", "Test Shop", 50000);
+        FruitBatch cb = store.addBatch(store.generateNextBatchCode(false, cv.name), cv.id, "අඹ / Mango", "kg", "vendor", 0, 0, "", 20, "");
+        store.recordOldCreditEntry(cc, 5000.0, "Old credit", null);
+        assertTrue(store.batches.size() == 1 && cc.outstandingBalance == 5000.0, "Pre-clear state check failed");
+        store.clearShopSalesHistory();
+        assertTrue(store.batches.isEmpty() && store.sales.isEmpty() && store.oldCreditEntries.isEmpty()
+                && store.vendors.size() == 1 && store.customers.size() == 1 && cc.outstandingBalance == 0.0,
+                "clearShopSalesHistory must clear history while preserving vendors & customers");
+
+        // Customer remove (Full Access only)
+        boolean blockedOnFree = false;
+        try {
+            store.deleteCustomer(cc.id);
+        } catch (IllegalStateException expected) {
+            blockedOnFree = true;
+        }
+        assertTrue(blockedOnFree, "Free Tier must not be allowed to remove customers");
+        String proKey = LicenseEngine.generateLicenseKey(store.deviceId, LocalDate.now());
+        store.completePhoneSignIn("0750750651", proKey);
+        store.deleteCustomer(cc.id);
+        assertTrue(store.customers.isEmpty(), "Full Access deleteCustomer must remove customer");
     }
 
     private static void assertTrue(boolean cond, String msg) {

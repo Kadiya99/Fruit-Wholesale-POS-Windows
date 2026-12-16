@@ -137,6 +137,32 @@ public final class CustomersPanel extends JPanel {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < filtered.size()) openCustomerDialog(filtered.get(row));
         });
+        JButton removeBtn = store.isFullAccess()
+                ? UiTheme.dangerButton(s.t("ඉවත් කරන්න", "Remove"))
+                : UiTheme.secondaryButton(s.t("ඉවත් කරන්න [Pro]", "Remove [Pro]"), dark);
+        removeBtn.addActionListener(e -> {
+            if (!store.isFullAccess()) {
+                UiTheme.showFullAccessRequired(this, store, "Remove Customer", this::rebuild);
+                return;
+            }
+            int row = tbl.getSelectedRow();
+            if (row < 0 || row >= filtered.size()) {
+                JOptionPane.showMessageDialog(this, "Select a customer row to remove.");
+                return;
+            }
+            Customer c = filtered.get(row);
+            String warn = c.outstandingBalance > 0.01
+                    ? ("\n\nWarning: This customer still has an outstanding balance of Rs. " + UiTheme.money(c.outstandingBalance) + ".")
+                    : "";
+            int ok = JOptionPane.showConfirmDialog(this,
+                    "Remove customer '" + c.displayLabel() + "'?" + warn
+                            + "\nPast bills & sales reports will remain intact.",
+                    "Confirm Remove Customer", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (ok == JOptionPane.YES_OPTION) {
+                store.deleteCustomer(c.id);
+                rebuild();
+            }
+        });
         JButton addOldCreditBtn = UiTheme.secondaryButton("+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit"), dark);
         addOldCreditBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
@@ -154,6 +180,7 @@ public final class CustomersPanel extends JPanel {
             if (row >= 0 && row < filtered.size()) openRecordPaymentDialog(filtered.get(row));
         });
         footBtns.add(editBtn);
+        footBtns.add(removeBtn);
         footBtns.add(addOldCreditBtn);
         footBtns.add(histBtn);
         footBtns.add(settleBtn);

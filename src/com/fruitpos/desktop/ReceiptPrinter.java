@@ -573,10 +573,14 @@ public final class ReceiptPrinter {
             } catch (Exception ignored) {}
         }
 
+        double fontScale = Math.max(80, Math.min(140, settings.billFontScalePercent)) / 100.0;
         int estHeight = headerH + 80;
         for (Line l : lines) {
             if (l.spacerPx > 0) estHeight += l.spacerPx;
-            else estHeight += l.divider ? 18 : ((l.fontSize + 18) * (l.cols != null ? 2 : 1));
+            else {
+                int scaledFs = Math.max(10, (int) Math.round(l.fontSize * fontScale));
+                estHeight += l.divider ? 18 : ((scaledFs + 22) * (l.cols != null ? 2 : 1));
+            }
         }
 
         BufferedImage img = new BufferedImage(width, Math.max(160, estHeight), BufferedImage.TYPE_INT_RGB);
@@ -620,7 +624,8 @@ public final class ReceiptPrinter {
                 continue;
             }
             int style = (l.bold ? Font.BOLD : Font.PLAIN) | (l.italic ? Font.ITALIC : 0);
-            Font font = UiTheme.uiFont(style, l.fontSize);
+            int scaledFs = Math.max(10, (int) Math.round(l.fontSize * fontScale));
+            Font font = UiTheme.uiFont(style, scaledFs);
             g.setFont(font);
             FontMetrics fm = g.getFontMetrics();
 
@@ -863,11 +868,84 @@ public final class ReceiptPrinter {
         return out;
     }
 
+    /**
+     * Pure Java 17 single-page PDF exporter (embeds JPEG receipt image with zero external JARs).
+     */
+    public static void saveImageAsPdf(BufferedImage img, File target) throws IOException {
+        BufferedImage rgb = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = rgb.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, rgb.getWidth(), rgb.getHeight());
+        g.drawImage(img, 0, 0, null);
+        g.dispose();
+
+        ByteArrayOutputStream jpgOut = new ByteArrayOutputStream();
+        ImageIO.write(rgb, "jpg", jpgOut);
+        byte[] jpg = jpgOut.toByteArray();
+
+        // Roll-80 width (226.77 pt) scaled proportionally to image height
+        double pageW = 226.77;
+        double margin = 10.0;
+        double drawW = pageW - margin * 2;
+        double drawH = drawW * (rgb.getHeight() / (double) Math.max(1, rgb.getWidth()));
+        double pageH = drawH + margin * 2;
+
+        String content = String.format(Locale.US, "q %.2f 0 0 %.2f %.2f %.2f cm /Im0 Do Q\n",
+                drawW, drawH, margin, margin);
+        byte[] contentBytes = content.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        List<Integer> offsets = new ArrayList<>();
+        pdf.write("%PDF-1.4\n%\u00E2\u00E3\u00CF\u00D3\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+
+        offsets.add(pdf.size());
+        pdf.write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+
+        offsets.add(pdf.size());
+        pdf.write("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+
+        offsets.add(pdf.size());
+        String pObj = String.format(Locale.US,
+                "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+                pageW, pageH);
+        pdf.write(pObj.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+
+        offsets.add(pdf.size());
+        String imHdr = "4 0 obj\n<< /Type /XObject /Subtype /Image /Width " + rgb.getWidth()
+                + " /Height " + rgb.getHeight()
+                + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length
+                + " >>\nstream\n";
+        pdf.write(imHdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        pdf.write(jpg);
+        pdf.write("\nendstream\nendobj\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+
+        offsets.add(pdf.size());
+        String cHdr = "5 0 obj\n<< /Length " + contentBytes.length + " >>\nstream\n";
+        pdf.write(cHdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        pdf.write(contentBytes);
+        pdf.write("endstream\nendobj\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+
+        int xrefOffset = pdf.size();
+        StringBuilder xref = new StringBuilder();
+        xref.append("xref\n0 ").append(offsets.size() + 1).append("\n");
+        xref.append("0000000000 65535 f \n");
+        for (int off : offsets) {
+            xref.append(String.format(Locale.US, "%010d 00000 n \n", off));
+        }
+        xref.append("trailer\n<< /Size ").append(offsets.size() + 1).append(" /Root 1 0 R >>\n");
+        xref.append("startxref\n").append(xrefOffset).append("\n%%EOF\n");
+        pdf.write(xref.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+
+        try (FileOutputStream fos = new FileOutputStream(target)) {
+            fos.write(pdf.toByteArray());
+        }
+    }
+
     public static void showPreviewDialog(Component parent, DataStore store, BufferedImage img, String title) {
         boolean dark = store.settings.darkMode;
         Window owner = SwingUtilities.getWindowAncestor(parent);
         JDialog dlg = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(480, 680);
+        dlg.setSize(510, 690);
         dlg.setLocationRelativeTo(parent);
         JPanel root = new JPanel(new BorderLayout(8, 8));
         root.setBackground(UiTheme.bg(dark));
@@ -881,14 +959,28 @@ public final class ReceiptPrinter {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
         actions.setOpaque(false);
         actions.setBorder(new EmptyBorder(4, 8, 4, 8));
-        JButton savePng = UiTheme.secondaryButton("Save PNG", dark);
+        JButton savePng = UiTheme.secondaryButton("Share / Save PNG", dark);
         savePng.addActionListener(e -> {
             JFileChooser fc = new JFileChooser();
             fc.setSelectedFile(new File(title.replaceAll("[^a-zA-Z0-9_-]", "_") + ".png"));
             if (fc.showSaveDialog(dlg) == JFileChooser.APPROVE_OPTION) {
                 try {
                     ImageIO.write(img, "png", fc.getSelectedFile());
-                    JOptionPane.showMessageDialog(dlg, "Saved: " + fc.getSelectedFile().getAbsolutePath());
+                    JOptionPane.showMessageDialog(dlg, "PNG saved:\n" + fc.getSelectedFile().getAbsolutePath());
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(dlg, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        });
+
+        JButton savePdf = UiTheme.secondaryButton("Share / Save PDF", dark);
+        savePdf.addActionListener(e -> {
+            JFileChooser fc = new JFileChooser();
+            fc.setSelectedFile(new File(title.replaceAll("[^a-zA-Z0-9_-]", "_") + ".pdf"));
+            if (fc.showSaveDialog(dlg) == JFileChooser.APPROVE_OPTION) {
+                try {
+                    saveImageAsPdf(img, fc.getSelectedFile());
+                    JOptionPane.showMessageDialog(dlg, "PDF saved:\n" + fc.getSelectedFile().getAbsolutePath());
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(dlg, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
@@ -909,9 +1001,96 @@ public final class ReceiptPrinter {
         closeBtn.addActionListener(e -> dlg.dispose());
 
         actions.add(savePng);
+        actions.add(savePdf);
         actions.add(printBtn);
         actions.add(closeBtn);
         root.add(actions, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
+    }
+
+    /**
+     * Interactive Test Print Preview dialog with live Bill Font Size (80%-140%) & Contrast sliders.
+     */
+    public static void showInteractiveTestPrintDialog(Component parent, DataStore store, Strings s) {
+        boolean dark = store.settings.darkMode;
+        Window owner = SwingUtilities.getWindowAncestor(parent);
+        JDialog dlg = new JDialog(owner, s.t("පෙරදසුන සහ පරීක්ෂණ මුද්‍රණය", "Test Print Preview & Bill Size"), Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(520, 740);
+        dlg.setLocationRelativeTo(parent);
+
+        JPanel root = new JPanel(new BorderLayout(8, 8));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(10, 12, 10, 12));
+
+        final BufferedImage[] curImg = { renderTestPrint(store.settings, s) };
+        JLabel preview = new JLabel(new ImageIcon(curImg[0]));
+        preview.setHorizontalAlignment(SwingConstants.CENTER);
+
+        JPanel controls = UiTheme.cardPanel(dark);
+        controls.setLayout(new GridLayout(0, 2, 10, 6));
+
+        JLabel fontLbl = new JLabel(s.t("බිල් අකුරු ප්‍රමාණය", "Bill Font Size") + ": " + store.settings.billFontScalePercent + "%");
+        fontLbl.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        fontLbl.setForeground(UiTheme.text(dark));
+        JSlider fontSl = new JSlider(80, 140, Math.max(80, Math.min(140, store.settings.billFontScalePercent)));
+        fontSl.setMajorTickSpacing(10);
+        fontSl.setMinorTickSpacing(5);
+        fontSl.setSnapToTicks(true);
+        fontSl.setOpaque(false);
+
+        JLabel contrastLbl = new JLabel(s.t("මුද්‍රණ තදබලය", "Print Contrast") + ": " + store.settings.printContrast + "%");
+        contrastLbl.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        contrastLbl.setForeground(UiTheme.text(dark));
+        JSlider contrastSl = new JSlider(0, 100, Math.max(0, Math.min(100, store.settings.printContrast)));
+        contrastSl.setOpaque(false);
+
+        Runnable rerender = () -> {
+            store.settings.billFontScalePercent = fontSl.getValue();
+            store.settings.printContrast = contrastSl.getValue();
+            fontLbl.setText(s.t("බිල් අකුරු ප්‍රමාණය", "Bill Font Size") + ": " + store.settings.billFontScalePercent + "%");
+            contrastLbl.setText(s.t("මුද්‍රණ තදබලය", "Print Contrast") + ": " + store.settings.printContrast + "%");
+            curImg[0] = renderTestPrint(store.settings, s);
+            preview.setIcon(new ImageIcon(curImg[0]));
+            preview.revalidate();
+            preview.repaint();
+            store.save();
+        };
+
+        fontSl.addChangeListener(e -> {
+            fontLbl.setText(s.t("බිල් අකුරු ප්‍රමාණය", "Bill Font Size") + ": " + fontSl.getValue() + "%");
+            if (!fontSl.getValueIsAdjusting()) rerender.run();
+        });
+        contrastSl.addChangeListener(e -> {
+            contrastLbl.setText(s.t("මුද්‍රණ තදබලය", "Print Contrast") + ": " + contrastSl.getValue() + "%");
+            if (!contrastSl.getValueIsAdjusting()) rerender.run();
+        });
+
+        controls.add(fontLbl); controls.add(fontSl);
+        controls.add(contrastLbl); controls.add(contrastSl);
+        root.add(controls, BorderLayout.NORTH);
+
+        JScrollPane sp = UiTheme.styledScroll(preview, dark);
+        sp.getViewport().setBackground(dark ? new Color(0x1E, 0x26, 0x22) : new Color(0xE8, 0xEC, 0xEA));
+        root.add(sp, BorderLayout.CENTER);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        actions.setOpaque(false);
+        JButton printBtn = UiTheme.primaryButton(s.print());
+        printBtn.addActionListener(e -> {
+            try {
+                printUsingSettings(curImg[0], store.settings);
+                JOptionPane.showMessageDialog(dlg, s.t("මුද්‍රණය සාර්ථකයි!", "Test print sent successfully!"));
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dlg, ex.getMessage(), "Print Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        JButton closeBtn = UiTheme.secondaryButton(s.close(), dark);
+        closeBtn.addActionListener(e -> dlg.dispose());
+        actions.add(printBtn);
+        actions.add(closeBtn);
+        root.add(actions, BorderLayout.SOUTH);
+
         dlg.setContentPane(root);
         dlg.setVisible(true);
     }

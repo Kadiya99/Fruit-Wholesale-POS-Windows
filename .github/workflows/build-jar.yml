@@ -49,14 +49,14 @@ jobs:
       - name: Package JAR, Portable EXE & Windows Installer EXE
         shell: pwsh
         run: |
-          $jarName = "FruitWholesalePOS-v1.2.0.jar"
+          $jarName = "FruitWholesalePOS-v1.2.1.jar"
           jar cfe "dist\$jarName" com.fruitpos.desktop.MainFrame -C build\classes .
           Copy-Item -Force "dist\$jarName" build\jpackage-in\
 
           # Portable native Windows .exe bundle (no Java install required)
           jpackage --type app-image `
             --name "FruitWholesalePOS" `
-            --app-version "1.2.0" `
+            --app-version "1.2.1" `
             --vendor "Fruit Wholesale POS" `
             --input build\jpackage-in `
             --main-jar $jarName `
@@ -64,12 +64,12 @@ jobs:
             --icon assets\app_logo.ico `
             --java-options "-Dfile.encoding=UTF-8" `
             --dest dist
-          Compress-Archive -Path dist\FruitWholesalePOS\* -DestinationPath dist\FruitWholesalePOS-v1.2.0-Windows-Portable-EXE.zip -Force
+          Compress-Archive -Path dist\FruitWholesalePOS\* -DestinationPath dist\FruitWholesalePOS-v1.2.1-Windows-Portable-EXE.zip -Force
 
           # Native Windows .exe setup installer (WiX is pre-installed on windows-latest)
           jpackage --type exe `
             --name "FruitWholesalePOS" `
-            --app-version "1.2.0" `
+            --app-version "1.2.1" `
             --vendor "Fruit Wholesale POS" `
             --input build\jpackage-in `
             --main-jar $jarName `
@@ -86,7 +86,7 @@ jobs:
         with:
           name: fruit-wholesale-pos-windows-exe
           path: |
-            dist/FruitWholesalePOS-1.2.0.exe
-            dist/FruitWholesalePOS-v1.2.0-Windows-Portable-EXE.zip
-            dist/FruitWholesalePOS-v1.2.0.jar
+            dist/FruitWholesalePOS-1.2.1.exe
+            dist/FruitWholesalePOS-v1.2.1-Windows-Portable-EXE.zip
+            dist/FruitWholesalePOS-v1.2.1.jar
           if-no-files-found: error

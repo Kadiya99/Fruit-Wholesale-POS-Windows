@@ -453,6 +453,29 @@ public final class DataStore {
         notifyChanged();
     }
 
+    /**
+     * Clears all shop sales, stock batches, returns, settlements, payments, and resets
+     * customer balances to 0 while preserving Vendors, Customers, Fruit Catalog, Settings & License.
+     * Must only be invoked after POS License Admin approval.
+     */
+    public synchronized void clearShopSalesHistory() {
+        batches.clear();
+        sales.clear();
+        saleReturns.clear();
+        creditPayments.clear();
+        oldCreditEntries.clear();
+        laborPayments.clear();
+        settlements.clear();
+        for (Customer c : customers) {
+            c.outstandingBalance = 0.0;
+        }
+        save();
+        AppLogger.get().warn("ClearHistory", "Shop sales history cleared (Admin Approved)", "DeviceID: " + deviceId);
+        notifyChanged();
+        scheduleFirebaseAutoSyncIfEnabled();
+        scheduleCrossDevicePushIfEnabled();
+    }
+
     // -------------------- LICENSING & SETTINGS --------------------
 
     public synchronized LicenseEngine.VerificationResult completePhoneSignIn(String phone, String licenseKey) {
@@ -829,6 +852,30 @@ public final class DataStore {
         customers.sort(Comparator.comparing(a -> a.name.toLowerCase()));
         save();
         notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
+    }
+
+    /** Removes a customer (Full Access only) while keeping historical bills & payments intact. */
+    public synchronized void deleteCustomer(int customerId) {
+        if (!isFullAccess()) {
+            throw new IllegalStateException("Removing customers requires Full Access.");
+        }
+        customers.removeIf(c -> c.id == customerId);
+        for (Sale s : sales) {
+            if (s.customerId != null && s.customerId == customerId) s.customerId = null;
+        }
+        for (SaleReturn r : saleReturns) {
+            if (r.customerId != null && r.customerId == customerId) r.customerId = null;
+        }
+        for (CreditPayment cp : creditPayments) {
+            if (cp.customerId == customerId) cp.customerId = 0;
+        }
+        for (OldCreditEntry oc : oldCreditEntries) {
+            if (oc.customerId == customerId) oc.customerId = 0;
+        }
+        save();
+        notifyChanged();
+        scheduleFirebaseAutoSyncIfEnabled();
         scheduleCrossDevicePushIfEnabled();
     }
 

@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.2.0";
+    public static final String APP_VERSION = "1.2.1";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -652,6 +652,7 @@ public final class Models {
         public String windowsPrinterName = "";
         public int paperWidthMm = 80; // 58 | 80
         public int printContrast = 55;
+        public int billFontScalePercent = 100; // 80..140 (100 = normal)
         public String language = "en"; // si | en
         public boolean appLockEnabled = false;
         public String appLockPin = "";
@@ -729,6 +730,7 @@ public final class Models {
             m.put("windows_printer_name", windowsPrinterName);
             m.put("paper_width_mm", paperWidthMm);
             m.put("print_contrast", printContrast);
+            m.put("bill_font_scale_percent", billFontScalePercent);
             m.put("language", language);
             m.put("app_lock_enabled", appLockEnabled);
             m.put("app_lock_pin", appLockPin);
@@ -794,6 +796,7 @@ public final class Models {
             s.windowsPrinterName = MiniJson.str(m, "windows_printer_name", "");
             s.paperWidthMm = MiniJson.numInt(m, "paper_width_mm", 80) == 58 ? 58 : 80;
             s.printContrast = Math.max(0, Math.min(100, MiniJson.numInt(m, "print_contrast", 55)));
+            s.billFontScalePercent = Math.max(80, Math.min(140, MiniJson.numInt(m, "bill_font_scale_percent", 100)));
             s.language = "si".equals(MiniJson.str(m, "language", "en")) ? "si" : "en";
             s.appLockEnabled = MiniJson.bool(m, "app_lock_enabled", false);
             s.appLockPin = MiniJson.str(m, "app_lock_pin", "");

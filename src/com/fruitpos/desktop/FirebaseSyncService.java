@@ -1127,6 +1127,92 @@ public final class FirebaseSyncService {
         }
     }
 
+    // ==================== CLEAR SHOP HISTORY AUTHORIZATION (pos_clear_requests/{deviceId}) ====================
+
+    private String clearRequestDocUrl(String deviceId) {
+        String norm = LicenseEngine.normalizeDeviceId(deviceId);
+        return "https://firestore.googleapis.com/v1/projects/" + urlEnc(licenseProjectId())
+                + "/databases/(default)/documents/pos_clear_requests/" + urlEnc(norm);
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> fetchClearHistoryRequest(String deviceId) {
+        String norm = LicenseEngine.normalizeDeviceId(deviceId);
+        if (norm.isEmpty()) return null;
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(clearRequestDocUrl(norm)))
+                    .timeout(Duration.ofSeconds(7))
+                    .GET()
+                    .build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (res.statusCode() == 404 || res.statusCode() >= 400) return null;
+            Map<String, Object> root = MiniJson.parseObject(res.body());
+            Object fieldsObj = root.get("fields");
+            if (fieldsObj instanceof Map<?, ?>) {
+                return fromFirestoreFields((Map<String, Object>) fieldsObj);
+            }
+            return null;
+        } catch (Exception e) {
+            AppLogger.get().warn("ClearHistory", "Could not fetch clear history approval status", e.getMessage());
+            return null;
+        }
+    }
+
+    public void submitClearHistoryRequest(String deviceId, String phone, String shopName, String reason) throws Exception {
+        String norm = LicenseEngine.normalizeDeviceId(deviceId);
+        if (norm.isEmpty()) throw new IllegalStateException("Device ID is unavailable.");
+        String nowIso = LocalDateTime.now().withNano(0).toString();
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("device_id", norm);
+        doc.put("phone", phone == null ? "" : phone.trim());
+        doc.put("shop_name", shopName == null ? "" : shopName.trim());
+        doc.put("platform", "windows");
+        doc.put("reason", reason == null ? "" : reason.trim());
+        doc.put("status", "pending");
+        doc.put("requested_at", nowIso);
+        doc.put("resolved_at", "");
+        doc.put("updated_at", nowIso);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("fields", toFirestoreFields(doc));
+        HttpRequest req = HttpRequest.newBuilder(URI.create(clearRequestDocUrl(norm)))
+                .timeout(Duration.ofSeconds(8))
+                .header("Content-Type", "application/json; charset=UTF-8")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(MiniJson.stringify(payload, false), StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (res.statusCode() >= 400) {
+            throw new IOException("Could not send clear history request (HTTP " + res.statusCode() + "). Make sure pos_clear_requests rules are published.");
+        }
+        AppLogger.get().info("ClearHistory", "Submitted Clear Shop History approval request", "DeviceID: " + norm);
+    }
+
+    public void markClearHistoryCompleted(String deviceId, Map<String, Object> current) {
+        String norm = LicenseEngine.normalizeDeviceId(deviceId);
+        if (norm.isEmpty()) return;
+        try {
+            String nowIso = LocalDateTime.now().withNano(0).toString();
+            Map<String, Object> doc = new LinkedHashMap<>();
+            doc.put("device_id", norm);
+            doc.put("phone", current == null ? "" : MiniJson.str(current, "phone", ""));
+            doc.put("shop_name", current == null ? "" : MiniJson.str(current, "shop_name", ""));
+            doc.put("platform", "windows");
+            doc.put("reason", current == null ? "" : MiniJson.str(current, "reason", ""));
+            doc.put("status", "completed");
+            doc.put("requested_at", current == null ? nowIso : MiniJson.str(current, "requested_at", nowIso));
+            doc.put("resolved_at", current == null ? "" : MiniJson.str(current, "resolved_at", ""));
+            doc.put("updated_at", nowIso);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("fields", toFirestoreFields(doc));
+            HttpRequest req = HttpRequest.newBuilder(URI.create(clearRequestDocUrl(norm)))
+                    .timeout(Duration.ofSeconds(7))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(MiniJson.stringify(payload, false), StandardCharsets.UTF_8))
+                    .build();
+            http.send(req, HttpResponse.BodyHandlers.discarding());
+        } catch (Exception ignored) {}
+    }
+
     private String firestoreBaseUrl() {
         return "https://firestore.googleapis.com/v1/projects/" + urlEnc(projectId) + "/databases/(default)/documents";
     }

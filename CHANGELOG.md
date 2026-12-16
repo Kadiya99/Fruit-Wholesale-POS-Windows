@@ -4,6 +4,28 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.2.1] — 2026-12-16
+
+### ✨ New Features & Improvements
+- **Admin-Authorized Clear Shop Sales History (Settings + POS License Approval)**:
+  - Added **Clear Shop Sales History** in Settings — sends an approval request to **POS License** (triggering an admin notification alert) and only allows clearing once approved by Admin. Preserves Vendors, Customers, Fruit Catalog, Settings & License.
+- **2 Bill Share / Save Methods (PNG & PDF)**:
+  - Receipt preview dialogs now support both **Share / Save PNG** and pure-Java **Share / Save PDF** alongside Print.
+- **Live Bill Font Size Slider in Test Print Preview**:
+  - Upgraded **Test Print Preview & Bill Size** dialog with live **Bill Font Size (80% – 140%)** and **Print Contrast (0% – 100%)** sliders that re-render live and apply to all printed receipts.
+- **App Branding Enabled by Default**:
+  - App branding footer enabled by default (`showBrandingFooter = true`, toggleable for Full Access users).
+- **Separate Cash Credit & Cheque Credit History in Daily Sales Reports**:
+  - Daily Sales Report splits **Credit Given** into **Cash Credit** and **Cheque Credit** rows, separate brief histories (with Cheque No), and separate breakdown lines in printed reports.
+- **POS Billing Tile-Based Vendor → Fruit Selector (Auto-Select)**:
+  - Upgraded POS Billing stock selection to visual 2-step **Vendor Tiles → Fruit Type Tiles**; if a vendor has only one active stock type, it is automatically selected immediately.
+- **Quick Add New Customer in POS Billing (Temporary or Permanent)**:
+  - Added **+ Add New** next to the Customer selector in POS Billing supporting **Temporary Customer (This Bill Only)** and **Permanent Customer (Save to Customers)**.
+- **Remove Customer Option (Full Access Only)**:
+  - Added a Full Access **Remove** customer button in the Customers panel (detaches past bills so historical reports stay intact).
+
+---
+
 ## [v1.2.0] — 2026-12-16
 
 ### 🔐 Major Security Hardening

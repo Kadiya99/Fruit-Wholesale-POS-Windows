@@ -26,7 +26,11 @@ public final class PosBillingPanel extends JPanel {
     private final DataStore store;
     private final List<SaleItem> cart = new ArrayList<>();
 
-    private JComboBox<BatchOption> batchCombo;
+    private String selectedVendorSource = null;
+    private FruitBatch selectedBatch = null;
+    private JPanel vendorTilesPanel;
+    private JPanel fruitTilesPanel;
+    private JLabel selectedBatchInfoLbl;
     private JComboBox<String> priceBasisCombo;
     private JTextField boxesField, weightField, priceField;
     private JLabel liveLineLabel, cartSubtotalLabel, grandTotalLabel, breakdownLabel, balanceLabel, creditWarningLabel;
@@ -37,13 +41,7 @@ public final class PosBillingPanel extends JPanel {
     private JCheckBox chequeCheck, includePrevBalCheck;
     private JLabel chequeNoLabel;
     private JComboBox<CustomerOption> customerCombo;
-
-    private static final class BatchOption {
-        final FruitBatch batch;
-        final String label;
-        BatchOption(FruitBatch b, String l) { this.batch = b; this.label = l; }
-        @Override public String toString() { return label; }
-    }
+    private String tempCustomerName = "";
 
     private static final class CustomerOption {
         final Customer customer;
@@ -97,9 +95,13 @@ public final class PosBillingPanel extends JPanel {
         gc.fill = GridBagConstraints.HORIZONTAL;
         gc.weightx = 1.0;
 
-        batchCombo = new JComboBox<>();
-        UiTheme.styleCombo(batchCombo, dark);
-        refreshBatchCombo();
+        vendorTilesPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+        vendorTilesPanel.setOpaque(false);
+        fruitTilesPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+        fruitTilesPanel.setOpaque(false);
+        selectedBatchInfoLbl = new JLabel("");
+        selectedBatchInfoLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        selectedBatchInfoLbl.setForeground(UiTheme.PRIMARY);
 
         priceBasisCombo = new JComboBox<>(new String[]{"Per Box", "Per KG"});
         UiTheme.styleCombo(priceBasisCombo, dark);
@@ -117,23 +119,24 @@ public final class PosBillingPanel extends JPanel {
         weightField.getDocument().addDocumentListener(liveCalc);
         priceField.getDocument().addDocumentListener(liveCalc);
         priceBasisCombo.addActionListener(e -> updateLiveTotals());
-        batchCombo.addActionListener(e -> {
-            BatchOption bo = (BatchOption) batchCombo.getSelectedItem();
-            boolean isBoxes = bo != null && bo.batch.isBoxes();
-            boxesField.setEnabled(isBoxes);
-            priceBasisCombo.setEnabled(isBoxes);
-            updateLiveTotals();
-        });
 
         int r = 0;
         gc.gridx = 0; gc.gridy = r; gc.gridwidth = 4;
-        JLabel selLbl = new JLabel(s.t("තොගය තෝරන්න", "Select Stock Batch"));
-        selLbl.setFont(UiTheme.uiFont(Font.BOLD, 15));
+        JLabel selLbl = new JLabel("1. " + s.t("වෙන්ඩර් තෝරන්න", "Select Vendor") + "  →  2. " + s.t("පළතුරු වර්ගය තෝරන්න", "Select Fruit Type"));
+        selLbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
         selLbl.setForeground(UiTheme.text(dark));
         entryCard.add(selLbl, gc);
 
         r++; gc.gridy = r;
-        entryCard.add(batchCombo, gc);
+        entryCard.add(vendorTilesPanel, gc);
+
+        r++; gc.gridy = r;
+        entryCard.add(fruitTilesPanel, gc);
+
+        r++; gc.gridy = r;
+        entryCard.add(selectedBatchInfoLbl, gc);
+
+        refreshBatchTiles(dark);
 
         r++; gc.gridwidth = 1;
         gc.gridx = 0; gc.gridy = r; entryCard.add(lbl("Price By", dark), gc);
@@ -331,7 +334,13 @@ public final class PosBillingPanel extends JPanel {
         rr++; rc.gridy = rr;
         rightCard.add(lbl(s.t("ගැනුම්කරු සොයන්න", "Search & Select Customer"), dark), rc);
         rr++; rc.gridy = rr;
-        rightCard.add(customerFilterField, rc);
+        JPanel custSearchRow = new JPanel(new BorderLayout(6, 0));
+        custSearchRow.setOpaque(false);
+        custSearchRow.add(customerFilterField, BorderLayout.CENTER);
+        JButton quickAddCustBtn = UiTheme.secondaryButton("+ " + s.t("නව ගැනුම්කරු", "Add New"), dark);
+        quickAddCustBtn.addActionListener(e -> openQuickAddCustomerDialog(dark));
+        custSearchRow.add(quickAddCustBtn, BorderLayout.EAST);
+        rightCard.add(custSearchRow, rc);
         rr++; rc.gridy = rr;
         rightCard.add(customerCombo, rc);
         rr++; rc.gridy = rr;
@@ -374,20 +383,173 @@ public final class PosBillingPanel extends JPanel {
         split.setRightComponent(UiTheme.styledScroll(rightCard, dark));
         add(split, BorderLayout.CENTER);
 
-        if (batchCombo.getItemCount() > 0) batchCombo.setSelectedIndex(0);
         refreshCartTable();
         revalidate();
         repaint();
     }
 
-    private void refreshBatchCombo() {
-        batchCombo.removeAllItems();
+    private void refreshBatchTiles(boolean dark) {
+        vendorTilesPanel.removeAll();
+        fruitTilesPanel.removeAll();
         Strings s = store.strings();
-        for (FruitBatch b : store.getAvailableBatches()) {
-            String fruit = Models.resolveFruitForLang(b.fruitName, store.settings.language);
-            String rem = b.isBoxes() ? (b.remainingCrates + " Boxes") : String.format("%.1f Kg", b.remainingWeightKg);
-            String tag = b.isPurchased() ? "[" + s.purchasedStock() + "] " : "";
-            batchCombo.addItem(new BatchOption(b, tag + fruit + " • " + b.batchCode + " (" + b.sourceDisplayName() + ") — " + rem));
+        List<FruitBatch> avail = store.getAvailableBatches();
+        if (avail.isEmpty()) {
+            selectedVendorSource = null;
+            selectedBatch = null;
+            JLabel emptyLbl = new JLabel(s.t("සක්‍රීය තොග නොමැත. පළමුව වෙන්ඩර් කොටසින් තොග එක් කරන්න.",
+                    "No available batches. Add Stock In from Vendors first."));
+            emptyLbl.setForeground(UiTheme.muted(dark));
+            vendorTilesPanel.add(emptyLbl);
+            selectedBatchInfoLbl.setText("");
+            boxesField.setEnabled(false);
+            priceBasisCombo.setEnabled(false);
+            vendorTilesPanel.revalidate();
+            vendorTilesPanel.repaint();
+            fruitTilesPanel.revalidate();
+            fruitTilesPanel.repaint();
+            return;
+        }
+
+        Map<String, List<FruitBatch>> groups = new LinkedHashMap<>();
+        for (FruitBatch b : avail) {
+            groups.computeIfAbsent(b.sourceDisplayName(), k -> new ArrayList<>()).add(b);
+        }
+        if (selectedBatch != null) {
+            FruitBatch refreshed = null;
+            for (FruitBatch b : avail) {
+                if (b.id == selectedBatch.id) { refreshed = b; break; }
+            }
+            selectedBatch = refreshed;
+        }
+        if (selectedVendorSource != null && !groups.containsKey(selectedVendorSource)) {
+            selectedVendorSource = null;
+        }
+        if (selectedVendorSource == null && selectedBatch != null) {
+            selectedVendorSource = selectedBatch.sourceDisplayName();
+        }
+
+        for (Map.Entry<String, List<FruitBatch>> entry : groups.entrySet()) {
+            String vendorKey = entry.getKey();
+            List<FruitBatch> vBatches = entry.getValue();
+            boolean isSel = vendorKey.equals(selectedVendorSource);
+            String subtitle = vBatches.size() == 1
+                    ? Models.resolveFruitForLang(vBatches.get(0).fruitName, store.settings.language)
+                    : (vBatches.size() + " " + s.t("තොග", "types"));
+            JButton tile = isSel
+                    ? UiTheme.primaryButton(vendorKey + " (" + subtitle + ")")
+                    : UiTheme.secondaryButton(vendorKey + " (" + subtitle + ")", dark);
+            tile.addActionListener(e -> {
+                selectedVendorSource = vendorKey;
+                boxesField.setText("");
+                weightField.setText("");
+                priceField.setText("");
+                // Auto-select automatically if vendor only has 1 stock type!
+                selectedBatch = vBatches.size() == 1 ? vBatches.get(0) : null;
+                refreshBatchTiles(dark);
+            });
+            vendorTilesPanel.add(tile);
+        }
+
+        if (selectedVendorSource != null && groups.containsKey(selectedVendorSource)) {
+            List<FruitBatch> vBatches = groups.get(selectedVendorSource);
+            if (vBatches.size() == 1 && (selectedBatch == null || selectedBatch.id != vBatches.get(0).id)) {
+                selectedBatch = vBatches.get(0);
+            }
+            for (FruitBatch b : vBatches) {
+                String fruit = Models.resolveFruitForLang(b.fruitName, store.settings.language);
+                String rem = b.isBoxes() ? (b.remainingCrates + " Bx") : String.format("%.1f Kg", b.remainingWeightKg);
+                boolean isSel = selectedBatch != null && selectedBatch.id == b.id;
+                String label = (isSel ? "✓ " : "") + fruit + " [" + b.batchCode + " • " + rem + "]";
+                JButton fTile = isSel
+                        ? UiTheme.accentButton(label, UiTheme.ACCENT_TEAL)
+                        : UiTheme.secondaryButton(label, dark);
+                fTile.addActionListener(e -> {
+                    selectedBatch = b;
+                    boxesField.setText("");
+                    weightField.setText("");
+                    priceField.setText("");
+                    refreshBatchTiles(dark);
+                });
+                fruitTilesPanel.add(fTile);
+            }
+        }
+
+        boolean isBoxes = selectedBatch != null && selectedBatch.isBoxes();
+        boxesField.setEnabled(isBoxes);
+        priceBasisCombo.setEnabled(isBoxes);
+        if (selectedBatch != null) {
+            String fName = Models.resolveFruitForLang(selectedBatch.fruitName, store.settings.language);
+            String rem = selectedBatch.isBoxes()
+                    ? (selectedBatch.remainingCrates + " Boxes")
+                    : String.format("%.2f Kg", selectedBatch.remainingWeightKg);
+            selectedBatchInfoLbl.setText("Selected: " + fName + " • " + selectedBatch.batchCode
+                    + " (" + selectedBatch.sourceDisplayName() + ") — Remaining: " + rem);
+        } else if (selectedVendorSource != null) {
+            selectedBatchInfoLbl.setText(s.t("ඉහත පළතුරු වර්ගය තෝරන්න", "Tap a Fruit Type tile above to bill"));
+        } else {
+            selectedBatchInfoLbl.setText(s.t("පළමුව ඉහත වෙන්ඩර් තෝරන්න", "Tap a Vendor tile above to begin"));
+        }
+        updateLiveTotals();
+        vendorTilesPanel.revalidate();
+        vendorTilesPanel.repaint();
+        fruitTilesPanel.revalidate();
+        fruitTilesPanel.repaint();
+    }
+
+    private void openQuickAddCustomerDialog(boolean dark) {
+        Strings s = store.strings();
+        JComboBox<String> modeCb = new JComboBox<>(new String[]{
+                s.t("තාවකාලික ගැනුම්කරු (මෙම බිලට පමණි)", "Temporary Customer (This Bill Only)"),
+                s.t("ස්ථිර ගැනුම්කරු (ලැයිස්තුවට සුරකින්න)", "Permanent Customer (Save to Customers)")
+        });
+        UiTheme.styleCombo(modeCb, dark);
+        JTextField nameF = new JTextField();
+        JTextField phoneF = new JTextField();
+        JTextField shopF = new JTextField();
+        JTextField limitF = new JTextField("0");
+        shopF.setEnabled(false);
+        limitF.setEnabled(false);
+        modeCb.addActionListener(e -> {
+            boolean perm = modeCb.getSelectedIndex() == 1;
+            shopF.setEnabled(perm);
+            limitF.setEnabled(perm);
+        });
+
+        JPanel form = new JPanel(new GridLayout(10, 1, 4, 5));
+        form.add(new JLabel("Customer Type:")); form.add(modeCb);
+        form.add(new JLabel("Customer Name:")); form.add(nameF);
+        form.add(new JLabel("Phone (Optional):")); form.add(phoneF);
+        form.add(new JLabel("Shop Name (Permanent only):")); form.add(shopF);
+        form.add(new JLabel("Credit Limit Rs. (Permanent only):")); form.add(limitF);
+
+        if (UiTheme.showThemedFormDialog(this, s.t("නව ගැනුම්කරුවෙක් එක් කරන්න", "Add New Customer"),
+                form, dark, s.save(), s.cancel())) {
+            String nm = nameF.getText().trim();
+            if (nm.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Please enter customer name.");
+                return;
+            }
+            if (modeCb.getSelectedIndex() == 1) {
+                double lim = parseDouble(limitF.getText());
+                Customer created = store.addCustomer(nm, phoneF.getText().trim(), shopF.getText().trim(), lim);
+                tempCustomerName = "";
+                customerFilterField.setText("");
+                refreshCustomerCombo("");
+                for (int i = 0; i < customerCombo.getItemCount(); i++) {
+                    CustomerOption opt = customerCombo.getItemAt(i);
+                    if (opt != null && opt.customer != null && opt.customer.id == created.id) {
+                        customerCombo.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            } else {
+                String ph = phoneF.getText().trim();
+                tempCustomerName = ph.isEmpty() ? nm : (nm + " (" + ph + ")");
+                customerFilterField.setText("");
+                refreshCustomerCombo("");
+                customerCombo.setSelectedIndex(0);
+            }
+            updateGrandTotals();
         }
     }
 
@@ -395,6 +557,9 @@ public final class PosBillingPanel extends JPanel {
         String q = filter == null ? "" : filter.trim().toLowerCase();
         customerCombo.removeAllItems();
         if (q.isEmpty()) {
+            if (!tempCustomerName.isEmpty()) {
+                customerCombo.addItem(new CustomerOption(null, "[TEMP] " + tempCustomerName));
+            }
             customerCombo.addItem(new CustomerOption(null, store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer")));
         }
         for (Customer c : store.customers) {
@@ -408,14 +573,13 @@ public final class PosBillingPanel extends JPanel {
     }
 
     private void updateLiveTotals() {
-        BatchOption bo = (BatchOption) batchCombo.getSelectedItem();
-        if (bo == null) {
+        if (selectedBatch == null) {
             liveLineLabel.setText("Line Total: Rs. 0.00");
             return;
         }
         double price = parseDouble(priceField.getText());
         double line;
-        if (bo.batch.isBoxes()) {
+        if (selectedBatch.isBoxes()) {
             boolean byBox = priceBasisCombo.getSelectedIndex() == 0;
             line = byBox ? (parseInt(boxesField.getText()) * price) : (parseDouble(weightField.getText()) * price);
         } else {
@@ -425,12 +589,11 @@ public final class PosBillingPanel extends JPanel {
     }
 
     private void addItemToCart() {
-        BatchOption bo = (BatchOption) batchCombo.getSelectedItem();
-        if (bo == null) {
-            JOptionPane.showMessageDialog(this, "No available stock batches. Add Stock In from Vendors first.");
+        if (selectedBatch == null) {
+            JOptionPane.showMessageDialog(this, "Please select a Vendor & Fruit Type tile first.");
             return;
         }
-        FruitBatch b = bo.batch;
+        FruitBatch b = selectedBatch;
         double price = parseDouble(priceField.getText());
         if (price <= 0) {
             JOptionPane.showMessageDialog(this, "Please enter a valid unit price.");
@@ -597,9 +760,12 @@ public final class PosBillingPanel extends JPanel {
         try {
             boolean isCheque = "credit".equals(modeDb) && chequeCheck.isSelected();
             boolean incPrev = cust != null && includePrevBalCheck.isSelected();
+            String effectiveWalkIn = (cust == null && co != null && co.label.startsWith("[TEMP] ") && !tempCustomerName.isEmpty())
+                    ? tempCustomerName
+                    : store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer");
             Sale saved = store.completeSale(
                     cust,
-                    store.strings().t("සාමාන්‍ය ගැනුම්කරු", "Walk-in Customer"),
+                    effectiveWalkIn,
                     modeDb,
                     new ArrayList<>(cart),
                     paid,
@@ -645,13 +811,14 @@ public final class PosBillingPanel extends JPanel {
             transportField.setText("");
             discountField.setText("");
             customerFilterField.setText("");
+            tempCustomerName = "";
             paidField.setText("");
             chequeCheck.setSelected(false);
             chequeNoField.setText("");
             includePrevBalCheck.setSelected(false);
             notesField.setText("");
             paymentModeCombo.setSelectedIndex(0);
-            refreshBatchCombo();
+            refreshBatchTiles(store.settings.darkMode);
             refreshCustomerCombo("");
             refreshCartTable();
         } catch (Exception ex) {

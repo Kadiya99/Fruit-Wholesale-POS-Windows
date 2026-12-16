@@ -128,12 +128,24 @@ public final class ReportsPanel extends JPanel {
         hint.setForeground(UiTheme.muted(dark));
         p.add(hint, BorderLayout.NORTH);
 
+        List<Sale> dateSales = store.getSalesForDate(selectedDate);
+        double cashCreditTotal = 0.0;
+        double chequeCreditTotal = 0.0;
+        for (Sale sl : dateSales) {
+            if (sl.balanceAmount > 0.001) {
+                if (sl.isCheque) chequeCreditTotal += sl.balanceAmount;
+                else cashCreditTotal += sl.balanceAmount;
+            }
+        }
+
         String[][] rows = {
             {"Total Invoices", String.valueOf(d.invoiceCount)},
             {"Today's Sales", "Rs. " + UiTheme.money(d.totalSales)},
             {"Cash Sales", "Rs. " + UiTheme.money(d.cashSales + d.partialCashCollected)},
             {"Bank Sales", "Rs. " + UiTheme.money(d.bankSales)},
-            {"Credit Given", "Rs. " + UiTheme.money(d.creditGiven)},
+            {"Credit Given (All)", "Rs. " + UiTheme.money(d.creditGiven)},
+            {"  ↳ Cash Credit", "Rs. " + UiTheme.money(cashCreditTotal)},
+            {"  ↳ Cheque Credit", "Rs. " + UiTheme.money(chequeCreditTotal)},
             {"Credit Collected", "Rs. " + UiTheme.money(d.creditPaymentsCollected)},
             {"Today's Returns", "Rs. " + UiTheme.money(d.totalReturns)},
             {"Today's Other Payments", "Rs. " + UiTheme.money(d.laborPaymentsTotal)},
@@ -150,7 +162,7 @@ public final class ReportsPanel extends JPanel {
         tbl.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
                 int row = tbl.getSelectedRow();
-                if (row >= 0) openDailyMetricBriefHistory(row, rows[row][0], d);
+                if (row >= 0) openDailyMetricBriefHistory(row, rows[row][0].trim(), d);
             }
         });
         p.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
@@ -187,23 +199,75 @@ public final class ReportsPanel extends JPanel {
                 }
                 lines.add("Total Bank Sales: Rs. " + UiTheme.money(d.bankSales));
                 break;
-            case 4:
+            case 4: {
+                double cashCrSum = 0.0, chqCrSum = 0.0;
+                lines.add("=== CASH CREDIT HISTORY ===");
+                int cashCnt = 0;
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
-                    if (sl.balanceAmount > 0.001) {
-                        lines.add(sl.invoiceNo + " " + sl.customerName + " | Given: Rs. " + UiTheme.money(sl.balanceAmount)
+                    if (!sl.isCheque && sl.balanceAmount > 0.001) {
+                        cashCrSum += sl.balanceAmount;
+                        cashCnt++;
+                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                                + sl.customerName + " | Given: Rs. " + UiTheme.money(sl.balanceAmount)
                                 + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
                     }
                 }
-                lines.add("Total: Rs. " + UiTheme.money(d.creditGiven));
+                if (cashCnt == 0) lines.add("  (None)");
+                lines.add("Cash Credit Subtotal (" + cashCnt + "): Rs. " + UiTheme.money(cashCrSum));
+                lines.add("");
+                lines.add("=== CHEQUE CREDIT HISTORY ===");
+                int chqCnt = 0;
+                for (Sale sl : store.getSalesForDate(selectedDate)) {
+                    if (sl.isCheque && sl.balanceAmount > 0.001) {
+                        chqCrSum += sl.balanceAmount;
+                        chqCnt++;
+                        String chqTag = sl.chequeNo != null && !sl.chequeNo.isEmpty() ? " [" + sl.chequeNo + "]" : " [CHEQUE]";
+                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                                + sl.customerName + chqTag + " | Given: Rs. " + UiTheme.money(sl.balanceAmount)
+                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
+                    }
+                }
+                if (chqCnt == 0) lines.add("  (None)");
+                lines.add("Cheque Credit Subtotal (" + chqCnt + "): Rs. " + UiTheme.money(chqCrSum));
+                lines.add("--------------------------------");
+                lines.add("Total Credit Given: Rs. " + UiTheme.money(d.creditGiven));
                 break;
-            case 5:
+            }
+            case 5: {
+                double sum = 0.0;
+                for (Sale sl : store.getSalesForDate(selectedDate)) {
+                    if (!sl.isCheque && sl.balanceAmount > 0.001) {
+                        sum += sl.balanceAmount;
+                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                                + sl.customerName + " | Cash Credit: Rs. " + UiTheme.money(sl.balanceAmount)
+                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
+                    }
+                }
+                lines.add("Total Cash Credit: Rs. " + UiTheme.money(sum));
+                break;
+            }
+            case 6: {
+                double sum = 0.0;
+                for (Sale sl : store.getSalesForDate(selectedDate)) {
+                    if (sl.isCheque && sl.balanceAmount > 0.001) {
+                        sum += sl.balanceAmount;
+                        String chqTag = sl.chequeNo != null && !sl.chequeNo.isEmpty() ? " [" + sl.chequeNo + "]" : " [CHEQUE]";
+                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                                + sl.customerName + chqTag + " | Cheque Credit: Rs. " + UiTheme.money(sl.balanceAmount)
+                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
+                    }
+                }
+                lines.add("Total Cheque Credit: Rs. " + UiTheme.money(sum));
+                break;
+            }
+            case 7:
                 for (CreditPayment cp : store.getCreditPaymentsForDate(selectedDate)) {
                     lines.add(cp.receiptNo + " [" + TIME_FMT.format(Models.parseIso(cp.paidAt)) + "] "
                             + cp.customerName + ": Rs. " + UiTheme.money(cp.amount));
                 }
                 lines.add("Total: Rs. " + UiTheme.money(d.creditPaymentsCollected));
                 break;
-            case 6:
+            case 8:
                 for (SaleReturn r : store.getSaleReturnsForDate(selectedDate)) {
                     lines.add(r.returnNo + " (" + r.invoiceNo + ") "
                             + Models.resolveFruitForLang(r.fruitName, store.settings.language)
@@ -211,7 +275,7 @@ public final class ReportsPanel extends JPanel {
                 }
                 lines.add("Total: Rs. " + UiTheme.money(d.totalReturns));
                 break;
-            case 7:
+            case 9:
                 for (LaborPayment lp : store.getLaborPaymentsForDate(selectedDate)) {
                     lines.add(lp.voucherNo + " [" + TIME_FMT.format(Models.parseIso(lp.paidAt)) + "] "
                             + lp.workerName + ": Rs. " + UiTheme.money(lp.amount));
@@ -231,12 +295,21 @@ public final class ReportsPanel extends JPanel {
 
     private void printDailySummary() {
         DailyReportSummary d = store.getDailySummary(selectedDate);
+        double cashCr = 0.0, chqCr = 0.0;
+        for (Sale sl : store.getSalesForDate(selectedDate)) {
+            if (sl.balanceAmount > 0.001) {
+                if (sl.isCheque) chqCr += sl.balanceAmount;
+                else cashCr += sl.balanceAmount;
+            }
+        }
         List<String> rows = Arrays.asList(
                 "Total Invoices: " + d.invoiceCount,
                 "Total Sales: Rs. " + UiTheme.money(d.totalSales),
                 "Cash Sales: Rs. " + UiTheme.money(d.cashSales + d.partialCashCollected),
                 "Bank Sales: Rs. " + UiTheme.money(d.bankSales),
                 "Credit Given: Rs. " + UiTheme.money(d.creditGiven),
+                "  Cash Credit: Rs. " + UiTheme.money(cashCr),
+                "  Cheque Credit: Rs. " + UiTheme.money(chqCr),
                 "Credit Collected: Rs. " + UiTheme.money(d.creditPaymentsCollected),
                 "Returns: Rs. " + UiTheme.money(d.totalReturns),
                 "Other Payments: Rs. " + UiTheme.money(d.laborPaymentsTotal),
