@@ -1,42 +1,47 @@
-# 🥭 Fruit Wholesale POS — Windows Desktop Edition (`.jar`)
+# 🥭 Fruit Wholesale POS — Windows Desktop Edition (`v1.2.1`)
 
-![Version](https://img.shields.io/badge/version-1.1.2-1B7F4B)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6)
+![Version](https://img.shields.io/badge/version-1.2.1-1B7F4B)
+![Platform](https://img.shields.io/badge/platform-Windows%20EXE%20%7C%20JAR-0078D6)
 ![Java](https://img.shields.io/badge/Java-17%2B-ED8B00)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
 
-Self-contained, zero-dependency executable Java `.jar` desktop edition of **Fruit Wholesale POS (v1.1.2)**—designed for Sri Lankan wholesale fruit markets with full **Sinhala & English** UI, **Wi-Fi ESC/POS & Windows printing**, **100% Android-compatible offline JSON backups**, and **shared offline 365-day annual licensing**.
+Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Wholesale POS (`v1.2.1`)** packaged as both a **native Windows `.exe`** (no Java installation required) and a portable **`.jar`**. Built with full **Sinhala & English** UI, **USB RAW ESC/POS, Wi-Fi ESC/POS & Windows printing**, **Firebase Cloud Sync & Cross-Device Sync with Android POS**, and **asymmetric ECDSA P-256 offline licensing**.
 
 ---
 
 ## ✨ Key Features
 
-- **Dashboard & Live Recent Bills**: Today's Sales, 10% Commission, Cash in Hand, Total Credit Outstanding, Quick Actions, and Recent Bills (automatically updates settled credit status and removes returned bills).
+- **Dashboard & Live Recent Bills**: Clickable KPI cards with history popups, customizable Quick Actions, sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`), automatic settled-credit reconciliation, and automatic removal of returned bills.
 - **POS Billing & Returns**:
-  - Inline **Labor Payment** (with **History** viewer) & **Settle Credit** actions *(Full Access)*.
-  - KG & Boxes lots, Price per Box or per KG, **Discount (Rs.)**, Additional Charges *(Full Access)*, Cash / Credit / Partial payment modes, and Item Returns.
+  - **2-Step Tile Stock Selection**: Clickable **Vendor Tiles → Fruit Type Tiles** (auto-selects automatically when a vendor has only one active stock type).
+  - **Quick Add Customer (`+ Add New`)**: Add either a **Temporary Customer** (for this bill only) or a **Permanent Customer** right inside POS Billing.
+  - KG & Boxes/Crates billing, **Discount (Rs.)**, Additional Charges *(Full Access)*, **Cash / Bank / Credit / Partial** modes, **Cheque Credit 2-Bill Print** (Customer Copy + Shop Copy with Signature Space), optional **Previous Credit Balance on Bill**, **Non-Stock Quick Bill**, inline **Other Payments** (with Today/All History) & **Settle Credit**, and KG/Box Returns.
 - **Vendors, Stocks & Customers**:
-  - Simplified click-to-view Vendors list.
-  - **Stocks** tab supporting both **Vendor Stock** (`LOT-...`, consignment commission) and **Purchased Stock** (`PUR-...`, direct purchase cost tracking, 0% commission).
-  - Customer Credit Ledger with automatic settlement allocation across unpaid bills.
-- **Reports & Thermal Printing** *(Full Access)*:
-  - Clickable **Daily Sales Report** Brief History, Commission Breakdown, simplified **Vendor Statement** Brief History, Customer Outstanding, and **Purchased History** (`All Dates` / `Selected Date`).
-  - Direct **Wi-Fi ESC/POS (`GS v 0` Sinhala bitmap)** thermal printing **and** native **Windows System Printer** support, plus receipt preview & PNG export.
-- **Offline Licensing & Diagnostics**:
-  - Compatible with the companion **POS License (v1.0.0)** Android app (`YYYYMMDD-SIGNATURE`, SHA-256, 365-day offline validation) and Free Tier vs. Full Access rules.
-  - Portable JSON backup & restore interchangeable with the Android POS app.
-  - Built-in **App Logs & Diagnostics** viewer, Day/Night theme, `සිංහල / English` toggle, PIN App Lock, and Auto-Refresh.
+  - Simplified click-to-view Vendors list, quick **+ Add Vendor** / **+ Add Fruit Type** in Stock In, smart `VendorName-MM/DD-NN` Batch IDs for **Vendor Stock** and **Purchased Stock** (`PUR-...`, 0% commission).
+  - **Split & Editable Vendor Settlements** *(Full Access)*: Settle all stock, split by date, or pick custom items with editable price/commission/qty.
+  - **Customers & Old Credit History**: 3-tab customer ledger (**Old Credit**, **Credit Invoices**, **Payments** + Print History), `#OC-...` opening credit entries, and **Remove Customer** *(Full Access)*.
+- **Reports & Excel CSV Export** *(Full Access)*:
+  - **Daily Sales Report**: Click any metric row for Brief History & thermal report printing — separates **Credit Given** into **Cash Credit** and **Cheque Credit** histories (with Cheque No), plus **Bank Sales**.
+  - Commission Breakdown, Vendor Statement, Customer Outstanding, Purchased Stock History, and formula-safe **UTF-8 Excel CSV Export**.
+- **Thermal Printing, PNG/PDF Export & Bill Font Size**:
+  - Supports **USB RAW ESC/POS** (Print Spooler or validated `COMn`/`LPTn`/`\\host\share` port), **Wi-Fi TCP/IP (`9100`)**, and **Windows System Printers**.
+  - Android-matching crisp Sinhala/English receipt renderer with **Share / Save PNG** and pure-Java **Share / Save PDF** on every bill preview.
+  - **Interactive Test Print Preview & Bill Size**: Live **Bill Font Size (`80%–140%`)** and **Print Contrast (`0%–100%`)** sliders; app branding footer enabled by default (toggleable for Full Access).
+- **Cloud Sync, Cross-Device Sync & Security**:
+  - Pre-configured Firebase DB (`fruit-wholesale-pos`) via build-time secret `FIREBASE_API_KEY` (with optional custom `google-services.json` import), **Google Browser OAuth (PKCE)** & Email/Password sign-in, authenticated **Cross-Device Sync** with Android POS, and Android-compatible offline JSON backups.
+  - **ECDSA P-256 (`FW3`) Offline Licensing** (100% compatible with **POS License v1.2.1** + automatic 7-day trial), **Admin-Authorized Clear Shop History** (requires POS License approval), salted SHA-256 PIN lock with 5-attempt 30s lockout, NTFS user-only ACLs on `firebase_config.json`, HTTPS-verified GitHub auto-updater, and customizable Dark / **AMOLED** themes *(Full Access)*.
 
 ---
 
 ## 🚀 Quick Run
 
-1. Install **Java 17+** ([Adoptium Temurin](https://adoptium.net/) or Oracle JDK).
-2. Download `FruitWholesalePOS-v1.1.2.jar` and `Run-POS.bat` from **GitHub Actions Artifacts** (or build locally using `build.bat`).
-3. Double-click **`Run-POS.bat`** or **`FruitWholesalePOS-v1.1.2.jar`**, or run:
-   ```powershell
-   java -jar FruitWholesalePOS-v1.1.2.jar
-   ```
+- **Native Windows EXE (Recommended — No Java Required):**
+  Run `FruitWholesalePOS-1.2.1.exe` (installer) or extract `FruitWholesalePOS-v1.2.1-Windows-Portable-EXE.zip` and launch **`FruitWholesalePOS.exe`**.
+- **Portable JAR (Requires Java 17+):**
+  Double-click **`Run-POS.bat`** or run:
+  ```powershell
+  java -Dfile.encoding=UTF-8 -jar FruitWholesalePOS-v1.2.1.jar
+  ```
 
 Data is stored locally in `%USERPROFILE%\.fruit_wholesale_pos\pos_data.json`.
 
@@ -44,17 +49,12 @@ Data is stored locally in `%USERPROFILE%\.fruit_wholesale_pos\pos_data.json`.
 
 ## 🛠️ Build & Test From Source
 
-### Windows
+### Windows (Builds JAR + Native `.exe` via `jpackage`)
 ```cmd
 build.bat
 ```
 
-### Linux / macOS
-```bash
-mkdir -p build/classes dist
-javac --release 17 -encoding UTF-8 -d build/classes src/com/fruitpos/desktop/*.java
-java -Djava.awt.headless=true -cp build/classes com.fruitpos.desktop.PosDesktopTest
-jar cfe dist/FruitWholesalePOS-v1.1.2.jar com.fruitpos.desktop.MainFrame -C build/classes .
-```
+### GitHub Actions CI ([`.github/workflows/build-jar.yml`](.github/workflows/build-jar.yml))
+Set Repository Secret `FIREBASE_API_KEY` (Firebase Web/Browser API key) so CI bundles built-in Firebase support into the `.exe` and `.jar` artifacts without storing keys in Git.
 
-Pushing to `main` automatically runs [`.github/workflows/build-jar.yml`](.github/workflows/build-jar.yml), executes all automated tests, and uploads `FruitWholesalePOS-v1.1.2.jar` + `Run-POS.bat` as downloadable build artifacts.
+See [`CHANGELOG.md`](CHANGELOG.md) for full version history and [`SECURITY.md`](SECURITY.md) for our security policy.
