@@ -467,10 +467,18 @@ public final class SettingsPanel extends JPanel {
         contrastSl.setOpaque(false);
         contrastSl.addChangeListener(e -> contrastLbl.setText("Print Contrast (" + contrastSl.getValue() + "%):"));
 
-        JTextField headerImgF = new JTextField(cfg.thermalHeaderPath);
+        JTextField headerImgF = new JTextField(full ? cfg.thermalHeaderPath : "");
         UiTheme.styleField(headerImgF, dark);
-        JButton pickHeaderBtn = UiTheme.secondaryButton("Browse...", dark);
+        headerImgF.setEnabled(full);
+        if (!full) {
+            headerImgF.setToolTipText("Thermal Print Header Image requires Full Access (Company Logo is used for shared bills).");
+        }
+        JButton pickHeaderBtn = UiTheme.secondaryButton(full ? "Browse..." : "Browse... [Pro]", dark);
         pickHeaderBtn.addActionListener(e -> {
+            if (!full) {
+                UiTheme.showFullAccessRequired(this, store, "Thermal Print Header Image", onRefreshApp);
+                return;
+            }
             JFileChooser fc = new JFileChooser();
             if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
                 headerImgF.setText(fc.getSelectedFile().getAbsolutePath());
@@ -894,116 +902,130 @@ public final class SettingsPanel extends JPanel {
         content.add(fbCard);
         content.add(Box.createVerticalStrut(12));
 
-        // 7. Clear Shop Sales History (Requires POS License Admin Authorization)
+        // 7. Clear Shop Sales History (Full Access Only + Requires POS License Admin Authorization)
         JPanel clearCard = UiTheme.accentCardPanel(dark, UiTheme.ACCENT_RED);
         clearCard.setLayout(new BoxLayout(clearCard, BoxLayout.Y_AXIS));
         clearCard.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel clearTitle = sectionHeader(s.t("ආයතන අලෙවි ඉතිහාසය මැකීම (Clear Shop History)", "Clear Shop Sales History (Admin Authorized)"), dark);
+        JLabel clearTitle = sectionHeader(s.t("ආයතන අලෙවි ඉතිහාසය මැකීම (Clear Shop History)", "Clear Shop Sales History (Full Access • Admin Authorized)"), dark);
         clearTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel clearDesc = styledLabel(
-                "Clears all bills, stock batches, returns, payments, settlements & balances (keeps Vendors, Customers, Fruits & Settings). Requires POS License Admin approval.",
-                dark);
-        clearDesc.setForeground(UiTheme.muted(dark));
-        clearDesc.setAlignmentX(Component.LEFT_ALIGNMENT);
+        if (!full) {
+            JLabel lockedClear = styledLabel("Clear Shop Sales History requires Full Access (and POS License Admin approval).", dark);
+            lockedClear.setForeground(UiTheme.muted(dark));
+            lockedClear.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JButton unlockClearBtn = UiTheme.primaryButton("Unlock Full Access");
+            unlockClearBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+            unlockClearBtn.addActionListener(e -> UiTheme.showFullAccessRequired(this, store, "Clear Shop Sales History", onRefreshApp));
+            clearCard.add(clearTitle);
+            clearCard.add(Box.createVerticalStrut(6));
+            clearCard.add(lockedClear);
+            clearCard.add(Box.createVerticalStrut(8));
+            clearCard.add(unlockClearBtn);
+        } else {
+            JLabel clearDesc = styledLabel(
+                    "Clears all bills, stock batches, returns, payments, settlements & balances (keeps Vendors, Customers, Fruits & Settings). Requires POS License Admin approval.",
+                    dark);
+            clearDesc.setForeground(UiTheme.muted(dark));
+            clearDesc.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel clearStatusLbl = styledLabel("Status: Click 'Check Approval' or 'Request Clear Approval'", dark);
-        clearStatusLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
-        clearStatusLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JLabel clearStatusLbl = styledLabel("Status: Click 'Check Approval' or 'Request Clear Approval'", dark);
+            clearStatusLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+            clearStatusLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JPanel clearBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        clearBtns.setOpaque(false);
-        clearBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JPanel clearBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+            clearBtns.setOpaque(false);
+            clearBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JButton reqClearBtn = UiTheme.dangerButton("Request Clear Approval");
-        JButton checkClearBtn = UiTheme.secondaryButton("Check Approval / Clear Now", dark);
-        reqClearBtn.addActionListener(e -> {
-            String reason = JOptionPane.showInputDialog(this,
-                    "This sends a notification to the POS License Admin app for authorization.\nOptional reason (e.g. New season reset):",
-                    "Request Clear Shop History", JOptionPane.WARNING_MESSAGE);
-            if (reason == null) return;
-            reqClearBtn.setEnabled(false);
-            clearStatusLbl.setText("Status: Sending request to POS License Admin...");
-            new SwingWorker<Void, Void>() {
-                @Override protected Void doInBackground() throws Exception {
-                    store.firebase.submitClearHistoryRequest(
-                            store.deviceId,
-                            cfg.signedInPhone.isEmpty() ? cfg.formattedPhones() : cfg.signedInPhone,
-                            cfg.activeShopName(),
-                            reason);
-                    return null;
-                }
-                @Override protected void done() {
-                    reqClearBtn.setEnabled(true);
-                    try {
-                        get();
-                        clearStatusLbl.setText("Status: PENDING — Waiting for POS License Admin approval.");
-                        clearStatusLbl.setForeground(UiTheme.ACCENT_AMBER);
-                        JOptionPane.showMessageDialog(SettingsPanel.this,
-                                "Approval request sent to POS License app!\nOnce approved by Admin, click 'Check Approval / Clear Now'.");
-                    } catch (Exception ex) {
-                        Throwable c = ex.getCause() != null ? ex.getCause() : ex;
-                        clearStatusLbl.setText("Status: Failed — " + c.getMessage());
-                        JOptionPane.showMessageDialog(SettingsPanel.this, c.getMessage(), "Request Failed", JOptionPane.ERROR_MESSAGE);
+            JButton reqClearBtn = UiTheme.dangerButton("Request Clear Approval");
+            JButton checkClearBtn = UiTheme.secondaryButton("Check Approval / Clear Now", dark);
+            reqClearBtn.addActionListener(e -> {
+                String reason = JOptionPane.showInputDialog(this,
+                        "This sends a notification to the POS License Admin app for authorization.\nOptional reason (e.g. New season reset):",
+                        "Request Clear Shop History", JOptionPane.WARNING_MESSAGE);
+                if (reason == null) return;
+                reqClearBtn.setEnabled(false);
+                clearStatusLbl.setText("Status: Sending request to POS License Admin...");
+                new SwingWorker<Void, Void>() {
+                    @Override protected Void doInBackground() throws Exception {
+                        store.firebase.submitClearHistoryRequest(
+                                store.deviceId,
+                                cfg.signedInPhone.isEmpty() ? cfg.formattedPhones() : cfg.signedInPhone,
+                                cfg.activeShopName(),
+                                reason);
+                        return null;
                     }
-                }
-            }.execute();
-        });
-
-        checkClearBtn.addActionListener(e -> {
-            checkClearBtn.setEnabled(false);
-            clearStatusLbl.setText("Status: Checking POS License Admin approval...");
-            new SwingWorker<Map<String, Object>, Void>() {
-                @Override protected Map<String, Object> doInBackground() {
-                    return store.firebase.fetchClearHistoryRequest(store.deviceId);
-                }
-                @Override protected void done() {
-                    checkClearBtn.setEnabled(true);
-                    try {
-                        Map<String, Object> rec = get();
-                        String st = rec == null ? "" : MiniJson.str(rec, "status", "");
-                        if ("approved".equalsIgnoreCase(st)) {
-                            clearStatusLbl.setText("Status: APPROVED — Ready to clear history!");
-                            clearStatusLbl.setForeground(UiTheme.PRIMARY);
-                            int ok = JOptionPane.showConfirmDialog(SettingsPanel.this,
-                                    "POS License Admin APPROVED your request!\n\n"
-                                            + "Permanently clear all bills, stock batches, returns, settlements, payments & customer balances?\n"
-                                            + "(Vendors, Customers, Fruit Catalog & Settings will be preserved.)",
-                                    "Confirm Clear Shop History", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-                            if (ok == JOptionPane.YES_OPTION) {
-                                store.clearShopSalesHistory();
-                                new Thread(() -> store.firebase.markClearHistoryCompleted(store.deviceId, rec), "ClearHistoryComplete").start();
-                                clearStatusLbl.setText("Status: Shop sales history cleared successfully!");
-                                JOptionPane.showMessageDialog(SettingsPanel.this, "Shop sales history cleared successfully!");
-                                onRefreshApp.run();
-                            }
-                        } else if ("pending".equalsIgnoreCase(st)) {
+                    @Override protected void done() {
+                        reqClearBtn.setEnabled(true);
+                        try {
+                            get();
                             clearStatusLbl.setText("Status: PENDING — Waiting for POS License Admin approval.");
                             clearStatusLbl.setForeground(UiTheme.ACCENT_AMBER);
-                            JOptionPane.showMessageDialog(SettingsPanel.this, "Still waiting for approval in POS License app.");
-                        } else if ("rejected".equalsIgnoreCase(st)) {
-                            clearStatusLbl.setText("Status: REJECTED by Admin.");
-                            clearStatusLbl.setForeground(UiTheme.ACCENT_RED);
-                            JOptionPane.showMessageDialog(SettingsPanel.this, "Your clear history request was rejected by Admin.");
-                        } else {
-                            clearStatusLbl.setText("Status: No active clear approval found.");
-                            JOptionPane.showMessageDialog(SettingsPanel.this, "No active approval found. Click 'Request Clear Approval' first.");
+                            JOptionPane.showMessageDialog(SettingsPanel.this,
+                                    "Approval request sent to POS License app!\nOnce approved by Admin, click 'Check Approval / Clear Now'.");
+                        } catch (Exception ex) {
+                            Throwable c = ex.getCause() != null ? ex.getCause() : ex;
+                            clearStatusLbl.setText("Status: Failed — " + c.getMessage());
+                            JOptionPane.showMessageDialog(SettingsPanel.this, c.getMessage(), "Request Failed", JOptionPane.ERROR_MESSAGE);
                         }
-                    } catch (Exception ex) {
-                        clearStatusLbl.setText("Status: Error checking approval.");
                     }
-                }
-            }.execute();
-        });
+                }.execute();
+            });
 
-        clearBtns.add(reqClearBtn);
-        clearBtns.add(checkClearBtn);
-        clearCard.add(clearTitle);
-        clearCard.add(Box.createVerticalStrut(4));
-        clearCard.add(clearDesc);
-        clearCard.add(Box.createVerticalStrut(6));
-        clearCard.add(clearStatusLbl);
-        clearCard.add(Box.createVerticalStrut(6));
-        clearCard.add(clearBtns);
+            checkClearBtn.addActionListener(e -> {
+                checkClearBtn.setEnabled(false);
+                clearStatusLbl.setText("Status: Checking POS License Admin approval...");
+                new SwingWorker<Map<String, Object>, Void>() {
+                    @Override protected Map<String, Object> doInBackground() {
+                        return store.firebase.fetchClearHistoryRequest(store.deviceId);
+                    }
+                    @Override protected void done() {
+                        checkClearBtn.setEnabled(true);
+                        try {
+                            Map<String, Object> rec = get();
+                            String st = rec == null ? "" : MiniJson.str(rec, "status", "");
+                            if ("approved".equalsIgnoreCase(st)) {
+                                clearStatusLbl.setText("Status: APPROVED — Ready to clear history!");
+                                clearStatusLbl.setForeground(UiTheme.PRIMARY);
+                                int ok = JOptionPane.showConfirmDialog(SettingsPanel.this,
+                                        "POS License Admin APPROVED your request!\n\n"
+                                                + "Permanently clear all bills, stock batches, returns, settlements, payments & customer balances?\n"
+                                                + "(Vendors, Customers, Fruit Catalog & Settings will be preserved.)",
+                                        "Confirm Clear Shop History", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                                if (ok == JOptionPane.YES_OPTION) {
+                                    store.clearShopSalesHistory();
+                                    new Thread(() -> store.firebase.markClearHistoryCompleted(store.deviceId, rec), "ClearHistoryComplete").start();
+                                    clearStatusLbl.setText("Status: Shop sales history cleared successfully!");
+                                    JOptionPane.showMessageDialog(SettingsPanel.this, "Shop sales history cleared successfully!");
+                                    onRefreshApp.run();
+                                }
+                            } else if ("pending".equalsIgnoreCase(st)) {
+                                clearStatusLbl.setText("Status: PENDING — Waiting for POS License Admin approval.");
+                                clearStatusLbl.setForeground(UiTheme.ACCENT_AMBER);
+                                JOptionPane.showMessageDialog(SettingsPanel.this, "Still waiting for approval in POS License app.");
+                            } else if ("rejected".equalsIgnoreCase(st)) {
+                                clearStatusLbl.setText("Status: REJECTED by Admin.");
+                                clearStatusLbl.setForeground(UiTheme.ACCENT_RED);
+                                JOptionPane.showMessageDialog(SettingsPanel.this, "Your clear history request was rejected by Admin.");
+                            } else {
+                                clearStatusLbl.setText("Status: No active clear approval found.");
+                                JOptionPane.showMessageDialog(SettingsPanel.this, "No active approval found. Click 'Request Clear Approval' first.");
+                            }
+                        } catch (Exception ex) {
+                            clearStatusLbl.setText("Status: Error checking approval.");
+                        }
+                    }
+                }.execute();
+            });
+
+            clearBtns.add(reqClearBtn);
+            clearBtns.add(checkClearBtn);
+            clearCard.add(clearTitle);
+            clearCard.add(Box.createVerticalStrut(4));
+            clearCard.add(clearDesc);
+            clearCard.add(Box.createVerticalStrut(6));
+            clearCard.add(clearStatusLbl);
+            clearCard.add(Box.createVerticalStrut(6));
+            clearCard.add(clearBtns);
+        }
         content.add(clearCard);
 
         JScrollPane sc = UiTheme.styledScroll(content, dark);

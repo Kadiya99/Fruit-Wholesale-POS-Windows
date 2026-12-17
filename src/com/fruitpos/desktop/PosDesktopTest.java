@@ -12,6 +12,7 @@ import java.util.*;
  */
 public final class PosDesktopTest {
     public static void main(String[] args) throws Exception {
+        AppLogger.desktopNotificationsEnabled = false;
         testOfflineLicenseMatchesAndroidAndPosLicense();
         testPurchasedStockDiscountCreditSettledAndReturnedBills();
         testReceiptAndEscPosEncoding();
@@ -19,7 +20,8 @@ public final class PosDesktopTest {
         testV115Features();
         testV116Features();
         testSecurityHardening();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (7/7)!");
+        testV122Features();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (8/8)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -55,7 +57,7 @@ public final class PosDesktopTest {
         DataStore store = new DataStore(tmp);
 
         // Activate Full Access using generated key for this temp deviceId
-        String key = LicenseEngine.generateLicenseKey(store.deviceId, LocalDate.now());
+        String key = LicenseEngine.generateAutoTrialKey(store.deviceId, LocalDate.now());
         LicenseEngine.VerificationResult res = store.completePhoneSignIn("0750750651", key);
         assertTrue(res.isFullAccess(), "Expected Full Access after valid sign-in");
 
@@ -153,10 +155,11 @@ public final class PosDesktopTest {
         assertTrue(store.getUnsettledSaleItemsForVendor(v.id).isEmpty(),
                 "Fully returned item must be removed from unsettled vendor items list");
 
-        // JSON backup export & restore round-trip
+        // JSON backup export & restore round-trip (requires matching Phone or UID)
         Path bk = tmp.resolve("backup.json");
         store.exportBackupToFile(bk);
         DataStore store2 = new DataStore(Files.createTempDirectory("fruit_pos_win_test2_"));
+        store2.settings.signedInPhone = "0750750651";
         store2.importBackupFromFile(bk);
         assertTrue(store2.vendors.size() == 1 && store2.sales.size() == 3 && store2.saleReturns.size() == 3,
                 "Backup restore must preserve all records");
@@ -245,7 +248,7 @@ public final class PosDesktopTest {
     private static void testV115Features() throws Exception {
         Path tmp = Files.createTempDirectory("fruit_pos_v115_test_");
         DataStore store = new DataStore(tmp);
-        String key = LicenseEngine.generateLicenseKey(store.deviceId, LocalDate.now());
+        String key = LicenseEngine.generateAutoTrialKey(store.deviceId, LocalDate.now());
         store.completePhoneSignIn("0750750651", key);
 
         // 1. Batch ID format: VendorName-MM/DD-NN (e.g. UG-12/14-01, UG-12/14-02, UG-12/14-03)
@@ -307,6 +310,8 @@ public final class PosDesktopTest {
     private static void testV116Features() throws Exception {
         Path tmp = Files.createTempDirectory("fruit_pos_v116_test_");
         DataStore store = new DataStore(tmp);
+        String proKey = LicenseEngine.generateAutoTrialKey(store.deviceId, LocalDate.now());
+        store.completePhoneSignIn("0750750651", proKey);
 
         // 1. Built-in default Firebase DB configured out of the box when firebase_defaults.properties is bundled
         assertTrue(FirebaseSyncService.DEFAULT_PROJECT_ID.equals(store.firebase.projectId),
@@ -346,6 +351,7 @@ public final class PosDesktopTest {
         Path bk = tmp.resolve("v116_backup.json");
         store.exportBackupToFile(bk);
         DataStore store2 = new DataStore(Files.createTempDirectory("fruit_pos_v116_test2_"));
+        store2.settings.signedInPhone = "+94 75 075 0651"; // normalized phone match
         store2.importBackupFromFile(bk);
         assertTrue(store2.oldCreditEntries.size() == 1, "Old credit entries must restore from backup");
         assertTrue(store2.sales.get(0).isCheque && store2.sales.get(0).includePreviousBalance,
@@ -448,14 +454,16 @@ public final class PosDesktopTest {
         Vendor cv = store.addVendor("ClearTestV", "0771234567", "Kandy");
         Customer cc = store.addCustomer("ClearTestC", "0711234567", "Test Shop", 50000);
         FruitBatch cb = store.addBatch(store.generateNextBatchCode(false, cv.name), cv.id, "අඹ / Mango", "kg", "vendor", 0, 0, "", 20, "");
-        store.recordOldCreditEntry(cc, 5000.0, "Old credit", null);
-        assertTrue(store.batches.size() == 1 && cc.outstandingBalance == 5000.0, "Pre-clear state check failed");
-        store.clearShopSalesHistory();
-        assertTrue(store.batches.isEmpty() && store.sales.isEmpty() && store.oldCreditEntries.isEmpty()
-                && store.vendors.size() == 1 && store.customers.size() == 1 && cc.outstandingBalance == 0.0,
-                "clearShopSalesHistory must clear history while preserving vendors & customers");
 
-        // Customer remove (Full Access only)
+        // Free Tier gates: Old Credit, Clear Shop Sales History & Remove Customer must be blocked!
+        boolean oldCreditBlocked = false;
+        try { store.recordOldCreditEntry(cc, 5000.0, "Old credit", null); } catch (IllegalStateException expected) { oldCreditBlocked = true; }
+        assertTrue(oldCreditBlocked, "Free Tier must not be allowed to record Old Credit History");
+
+        boolean clearBlocked = false;
+        try { store.clearShopSalesHistory(); } catch (IllegalStateException expected) { clearBlocked = true; }
+        assertTrue(clearBlocked, "Free Tier must not be allowed to clear Shop Sales History");
+
         boolean blockedOnFree = false;
         try {
             store.deleteCustomer(cc.id);
@@ -463,10 +471,100 @@ public final class PosDesktopTest {
             blockedOnFree = true;
         }
         assertTrue(blockedOnFree, "Free Tier must not be allowed to remove customers");
-        String proKey = LicenseEngine.generateLicenseKey(store.deviceId, LocalDate.now());
+
+        // Activate Full Access -> Old Credit, Clear History & Remove Customer must succeed
+        String proKey = LicenseEngine.generateAutoTrialKey(store.deviceId, LocalDate.now());
         store.completePhoneSignIn("0750750651", proKey);
+        store.recordOldCreditEntry(cc, 5000.0, "Old credit", null);
+        assertTrue(store.batches.size() == 1 && cc.outstandingBalance == 5000.0, "Pre-clear state check failed");
+        store.clearShopSalesHistory();
+        assertTrue(store.batches.isEmpty() && store.sales.isEmpty() && store.oldCreditEntries.isEmpty()
+                && store.vendors.size() == 1 && store.customers.size() == 1 && cc.outstandingBalance == 0.0,
+                "clearShopSalesHistory must clear history while preserving vendors & customers");
         store.deleteCustomer(cc.id);
         assertTrue(store.customers.isEmpty(), "Full Access deleteCustomer must remove customer");
+    }
+
+    private static void testV122Features() throws Exception {
+        // 1. Version check & simplePosMode round-trip
+        assertTrue("1.2.2".equals(Models.APP_VERSION), "Expected APP_VERSION 1.2.2, got " + Models.APP_VERSION);
+        assertTrue(AppUpdateService.compareVersions("1.2.2", "1.2.1") > 0, "1.2.2 must be newer than 1.2.1");
+        ShopSettings sCfg = new ShopSettings();
+        assertTrue(!sCfg.simplePosMode, "simplePosMode should default to false");
+        sCfg.simplePosMode = true;
+        assertTrue(ShopSettings.fromMap(sCfg.toMap()).simplePosMode, "simplePosMode round-trip failed");
+
+        // 2. Offline backup ownership check (Phone OR UID match required)
+        Path tmp = Files.createTempDirectory("fruit_pos_v122_test_");
+        DataStore src = new DataStore(tmp.resolve("src"));
+        src.settings.signedInPhone = "0750750651";
+        src.firebase.uid = "firebase_uid_owner_01";
+        src.addVendor("OwnerVendor", "0770000001", "Dambulla");
+        Path bkFile = tmp.resolve("owner_backup.json");
+        src.exportBackupToFile(bkFile);
+
+        // Neither phone nor UID matches -> MUST BE BLOCKED!
+        DataStore intruder = new DataStore(tmp.resolve("intruder"));
+        intruder.settings.signedInPhone = "0719999999";
+        intruder.firebase.uid = "firebase_uid_other_99";
+        boolean blocked = false;
+        try {
+            intruder.importBackupFromFile(bkFile);
+        } catch (IllegalStateException expected) {
+            blocked = true;
+        }
+        assertTrue(blocked, "Offline backup restore must block when neither Phone nor UID matches");
+
+        // UID matches (even with different phone) -> ALLOWED!
+        DataStore uidMatch = new DataStore(tmp.resolve("uidMatch"));
+        uidMatch.settings.signedInPhone = "0719999999";
+        uidMatch.firebase.uid = "firebase_uid_owner_01";
+        uidMatch.importBackupFromFile(bkFile);
+        assertTrue(uidMatch.vendors.size() == 1, "Backup restore must succeed when Firebase UID matches");
+
+        // Phone matches (different format +94) -> ALLOWED!
+        DataStore phoneMatch = new DataStore(tmp.resolve("phoneMatch"));
+        phoneMatch.settings.signedInPhone = "+94 75 075 0651";
+        phoneMatch.firebase.uid = "different_uid";
+        phoneMatch.importBackupFromFile(bkFile);
+        assertTrue(phoneMatch.vendors.size() == 1, "Backup restore must succeed when normalized Phone matches");
+
+        // 3. Free Tier disables Cheque flag in completeSale
+        DataStore freeStore = new DataStore(tmp.resolve("free"));
+        Vendor fv = freeStore.addVendor("FV", "0771231234", "Kandy");
+        Customer fc = freeStore.addCustomer("FC", "0779999999", "Shop", 50000);
+        FruitBatch fb = freeStore.addBatch(freeStore.generateNextBatchCode(false, fv.name), fv.id, "අඹ / Mango", "kg", "vendor", 0, 0, "", 50, "");
+        SaleItem fsi = new SaleItem();
+        fsi.batchId = fb.id; fsi.batchCode = fb.batchCode; fsi.vendorId = fv.id; fsi.vendorName = fv.name;
+        fsi.fruitName = fb.fruitName; fsi.weightKg = 5; fsi.unitPrice = 200; fsi.lineTotal = 1000;
+        Sale freeSale = freeStore.completeSale(fc, "Walk-in", "credit", Collections.singletonList(fsi), 0,
+                true, "CHQ-FREE", false, 0, 0, 0, "");
+        assertTrue(!freeSale.isCheque, "Free Tier must not allow Cheque payments");
+
+        // 4. Company Logo header for Share vs B&W Thermal Header ONLY for Print (Full Access only)
+        Path logoPng = tmp.resolve("company_logo.png");
+        Path thermalPng = tmp.resolve("thermal_bw.png");
+        BufferedImage tallLogo = new BufferedImage(200, 140, BufferedImage.TYPE_INT_RGB);
+        BufferedImage shortThermal = new BufferedImage(200, 40, BufferedImage.TYPE_INT_RGB);
+        javax.imageio.ImageIO.write(tallLogo, "png", logoPng.toFile());
+        javax.imageio.ImageIO.write(shortThermal, "png", thermalPng.toFile());
+
+        ShopSettings imgCfg = new ShopSettings();
+        imgCfg.companyLogoPath = logoPng.toString();
+        imgCfg.thermalHeaderPath = thermalPng.toString();
+
+        ReceiptPrinter.activeIsFullAccess = true;
+        BufferedImage proPrint = ReceiptPrinter.renderTestPrint(imgCfg, new Strings("en"));
+        BufferedImage proShare = ReceiptPrinter.getShareVariant(proPrint);
+        assertTrue(proShare.getHeight() > proPrint.getHeight() + 80,
+                "Shared bill must use Company Logo header instead of B&W thermal header");
+
+        ReceiptPrinter.activeIsFullAccess = false;
+        BufferedImage freePrint = ReceiptPrinter.renderTestPrint(imgCfg, new Strings("en"));
+        BufferedImage freeShare = ReceiptPrinter.getShareVariant(freePrint);
+        assertTrue(freeShare.getHeight() > freePrint.getHeight() + 120,
+                "Free Tier must omit B&W thermal header on print while still using Company Logo on share");
+        ReceiptPrinter.activeIsFullAccess = true;
     }
 
     private static void assertTrue(boolean cond, String msg) {

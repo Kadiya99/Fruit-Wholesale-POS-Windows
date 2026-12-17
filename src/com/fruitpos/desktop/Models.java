@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.2.1";
+    public static final String APP_VERSION = "1.2.2";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -681,6 +681,7 @@ public final class Models {
         public String bankAccountNumber = "";
         public String bankBranch = "";
         public boolean showBankDetailsOnBill = false;
+        public boolean simplePosMode = false;
 
         public boolean hasBankDetails() {
             return (bankName != null && !bankName.trim().isEmpty())
@@ -758,6 +759,7 @@ public final class Models {
             m.put("bank_account_number", bankAccountNumber);
             m.put("bank_branch", bankBranch);
             m.put("show_bank_details_on_bill", showBankDetailsOnBill);
+            m.put("simple_pos_mode", simplePosMode);
             return m;
         }
 
@@ -834,6 +836,7 @@ public final class Models {
             s.bankAccountNumber = MiniJson.str(m, "bank_account_number", "");
             s.bankBranch = MiniJson.str(m, "bank_branch", "");
             s.showBankDetailsOnBill = MiniJson.bool(m, "show_bank_details_on_bill", false);
+            s.simplePosMode = MiniJson.bool(m, "simple_pos_mode", false);
             return s;
         }
     }

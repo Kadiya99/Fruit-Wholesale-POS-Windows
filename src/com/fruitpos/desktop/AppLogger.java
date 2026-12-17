@@ -1,5 +1,13 @@
 package com.fruitpos.desktop;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.Image;
+import java.awt.SystemTray;
+import java.awt.TrayIcon;
+import java.awt.image.BufferedImage;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDateTime;
@@ -145,5 +153,46 @@ public final class AppLogger {
         for (Runnable r : new ArrayList<>(listeners)) {
             try { r.run(); } catch (Exception ignored) {}
         }
+    }
+
+    // -------------------- WINDOWS DESKTOP NOTIFICATIONS --------------------
+    public static volatile boolean desktopNotificationsEnabled = true;
+    private static TrayIcon sharedTrayIcon;
+    private static boolean trayInitAttempted = false;
+
+    /**
+     * Shows a native Windows system-tray notification (gracefully no-ops in headless/test runs).
+     */
+    public static void notifyDesktop(String title, String body, boolean warning) {
+        if (!desktopNotificationsEnabled || GraphicsEnvironment.isHeadless()) return;
+        try {
+            if (!SystemTray.isSupported()) return;
+            synchronized (AppLogger.class) {
+                if (!trayInitAttempted) {
+                    trayInitAttempted = true;
+                    Image img = null;
+                    try (java.io.InputStream is = AppLogger.class.getResourceAsStream("app_logo.png")) {
+                        if (is != null) img = ImageIO.read(is);
+                    } catch (Exception ignored) {}
+                    if (img == null) {
+                        BufferedImage bi = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D g2 = bi.createGraphics();
+                        g2.setColor(new Color(0x1B, 0x7F, 0x4B));
+                        g2.fillOval(1, 1, 14, 14);
+                        g2.dispose();
+                        img = bi;
+                    }
+                    sharedTrayIcon = new TrayIcon(img, "Fruit Wholesale POS");
+                    sharedTrayIcon.setImageAutoSize(true);
+                    SystemTray.getSystemTray().add(sharedTrayIcon);
+                }
+                if (sharedTrayIcon != null) {
+                    sharedTrayIcon.displayMessage(
+                            title,
+                            body,
+                            warning ? TrayIcon.MessageType.WARNING : TrayIcon.MessageType.INFO);
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 }

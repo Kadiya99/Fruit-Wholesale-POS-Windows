@@ -67,7 +67,11 @@ public final class CustomersPanel extends JPanel {
         goBtn.addActionListener(e -> { search = searchF.getText(); rebuild(); });
         JButton clearBtn = UiTheme.secondaryButton(s.t("මකන්න", "Clear"), dark);
         clearBtn.addActionListener(e -> { search = ""; rebuild(); });
-        JButton oldCreditBtn = UiTheme.secondaryButton(s.t("පැරණි ණය ඉතිහාසය", "Old Credit History"), dark);
+        JButton oldCreditBtn = UiTheme.secondaryButton(
+                store.isFullAccess()
+                        ? s.t("පැරණි ණය ඉතිහාසය", "Old Credit History")
+                        : s.t("පැරණි ණය [Pro]", "Old Credit History [Pro]"),
+                dark);
         oldCreditBtn.addActionListener(e -> openGlobalOldCreditHistory());
         JButton addBtn = UiTheme.primaryButton("+ " + s.t("නව ගැනුම්කරු", "Add Customer"));
         addBtn.addActionListener(e -> openCustomerDialog(null));
@@ -163,13 +167,17 @@ public final class CustomersPanel extends JPanel {
                 rebuild();
             }
         });
-        JButton addOldCreditBtn = UiTheme.secondaryButton("+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit"), dark);
+        JButton addOldCreditBtn = UiTheme.secondaryButton(
+                store.isFullAccess()
+                        ? "+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit")
+                        : "+ " + s.t("පැරණි ණය [Pro]", "Add Old Credit [Pro]"),
+                dark);
         addOldCreditBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             Customer sel = (row >= 0 && row < filtered.size()) ? filtered.get(row) : null;
             openAddOldCreditDialog(sel);
         });
-        JButton histBtn = UiTheme.secondaryButton(s.t("පැරණි ණය / ඉතිහාසය", "Old Credit History"), dark);
+        JButton histBtn = UiTheme.secondaryButton(s.t("ගෙවීම් ඉතිහාසය", "Credit Ledger"), dark);
         histBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < filtered.size()) openPaymentHistory(filtered.get(row));
@@ -268,6 +276,10 @@ public final class CustomersPanel extends JPanel {
     }
 
     private void openAddOldCreditDialog(Customer preselected) {
+        if (!store.isFullAccess()) {
+            UiTheme.showFullAccessRequired(this, store, "Old Credit History", this::rebuild);
+            return;
+        }
         if (store.customers.isEmpty()) {
             JOptionPane.showMessageDialog(this, "Please add a customer first.");
             return;
@@ -314,6 +326,10 @@ public final class CustomersPanel extends JPanel {
     }
 
     private void openGlobalOldCreditHistory() {
+        if (!store.isFullAccess()) {
+            UiTheme.showFullAccessRequired(this, store, "Old Credit History", this::rebuild);
+            return;
+        }
         boolean dark = store.settings.darkMode;
         Strings s = store.strings();
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
@@ -377,8 +393,16 @@ public final class CustomersPanel extends JPanel {
 
         JPanel hdrBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         hdrBtns.setOpaque(false);
-        JButton addOldBtn = UiTheme.secondaryButton("+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit"), dark);
+        JButton addOldBtn = UiTheme.secondaryButton(
+                store.isFullAccess()
+                        ? "+ " + s.t("පැරණි ණය එක් කරන්න", "Add Old Credit")
+                        : "+ " + s.t("පැරණි ණය [Pro]", "Add Old Credit [Pro]"),
+                dark);
         addOldBtn.addActionListener(e -> {
+            if (!store.isFullAccess()) {
+                UiTheme.showFullAccessRequired(dlg, store, "Old Credit History", () -> { dlg.dispose(); rebuild(); });
+                return;
+            }
             dlg.dispose();
             openAddOldCreditDialog(c);
         });
@@ -465,7 +489,27 @@ public final class CustomersPanel extends JPanel {
 
         JTabbedPane tabs = new JTabbedPane();
         UiTheme.styleTabbedPane(tabs, dark);
-        tabs.addTab("Old Credit (" + custOld.size() + ")", UiTheme.styledScroll(oldTbl, dark));
+        if (store.isFullAccess()) {
+            tabs.addTab("Old Credit (" + custOld.size() + ")", UiTheme.styledScroll(oldTbl, dark));
+        } else {
+            JPanel lockedOld = new JPanel(new GridBagLayout());
+            lockedOld.setBackground(UiTheme.bg(dark));
+            JPanel inner = new JPanel();
+            inner.setOpaque(false);
+            inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS));
+            JLabel lockLbl = new JLabel("Old Credit History requires Full Access.");
+            lockLbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
+            lockLbl.setForeground(UiTheme.text(dark));
+            lockLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
+            JButton unlockBtn = UiTheme.primaryButton("Unlock Full Access");
+            unlockBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
+            unlockBtn.addActionListener(e -> UiTheme.showFullAccessRequired(dlg, store, "Old Credit History", () -> { dlg.dispose(); rebuild(); }));
+            inner.add(lockLbl);
+            inner.add(Box.createVerticalStrut(10));
+            inner.add(unlockBtn);
+            lockedOld.add(inner);
+            tabs.addTab("Old Credit [Pro]", lockedOld);
+        }
         tabs.addTab("Credit Invoices (" + custSales.size() + ")", UiTheme.styledScroll(saleTbl, dark));
         tabs.addTab("Payments (" + custPays.size() + ")", UiTheme.styledScroll(payTbl, dark));
         root.add(tabs, BorderLayout.CENTER);

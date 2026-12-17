@@ -4,6 +4,32 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.2.2] — 2026-12-17
+
+### ✨ New Features & Improvements
+- **Simple Mode POS Billing (`Simple Mode` / `Classic` toggle in POS Billing)**:
+  - Click **Select Batch** to open a clean **Vendor Tiles → Fruit Type Tiles** popup (auto-selects when a vendor has only 1 stock type).
+  - **Price By (`Per KG` / `Per Box`)** defaults to **Per KG** automatically.
+  - **Additional Charges popup box** for Labor Fee (Pro), Transport Fee (Pro), and Discount.
+  - **Pay Now popup box** featuring **4 Payment Mode Tiles** (`Cash`, `Bank` [Pro], `Credit` [+ Cheque if Pro], `Partial`), **Select Customer** (with Search, `+ Add New` Temporary/Permanent & optional Previous Balance), Paid Amount, Notes, Save & Preview / Save & Print.
+- **Desktop Notifications (Bill Release & 3-Day License Expiry Reminder)**:
+  - Native Windows system-tray notifications fire when a bill is released and remind Full Access users on startup (tray alert + warning dialog) when their license expires within **≤ 3 days**.
+- **Other Payments — Print From History Only**:
+  - Recording an **Other Payment** saves cleanly without auto-opening the print preview; open **Other Payments History** (click **Print** or double-click a row) to preview/print vouchers.
+- **Reports — Every Bill Opens Print Output**:
+  - Every bill, credit payment, return, other payment, and past vendor settlement inside Reports Brief History is now directly clickable (`[PRINT]`) to open its full Print/Share Preview (including both Customer Copy & Shop Signature Copy for Cheque bills).
+- **Company Logo Header for Shared Bills / B&W Header for Printing Only**:
+  - **Share / Save PNG** and **Share / Save PDF** now render the color **Company Logo** as the receipt header, while the B&W **Thermal Print Header Image** is used exclusively for printing (Full Access only).
+
+### 🔐 Security & Full Access Enforcement
+- **Offline Backup Ownership Check (Phone Number OR Firebase UID)**:
+  - Exported offline JSON backups embed normalized **Phone Number** and **Firebase Auth UID** (100% compatible with Android `v1.2.2`). Restoring an offline JSON backup checks both and restores **only if at least one matches** the active account.
+- **Full Access Gating**:
+  - Restricted **Old Credit History**, **Cheque Payments**, **Clear Shop Sale History**, and **Thermal Print Header Image** to **Full Access** users across both UI and `DataStore` / `ReceiptPrinter`.
+- **Updated `SECURITY.md`**: Documented `v1.2.2` security architecture and controls.
+
+---
+
 ## [v1.2.1] — 2026-12-16
 
 ### ✨ New Features & Improvements

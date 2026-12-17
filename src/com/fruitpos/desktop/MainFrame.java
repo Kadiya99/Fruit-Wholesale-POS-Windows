@@ -104,6 +104,8 @@ public final class MainFrame extends JFrame {
                 if (store.isPhoneSignedIn()) {
                     store.checkCloudLicenseSilently();
                 }
+                // 1b. Remind user if Full Access license expires within 3 days
+                checkLicenseExpiryReminder();
                 // 2. Quietly check GitHub Releases for a newer version
                 AppUpdateService.ReleaseInfo rel = AppUpdateService.checkLatestRelease();
                 if (AppUpdateService.isNewer(rel)) {
@@ -117,6 +119,32 @@ public final class MainFrame extends JFrame {
         }, "StartupCloudChecks");
         bg.setDaemon(true);
         bg.start();
+    }
+
+    private boolean licenseExpiryReminded = false;
+
+    private void checkLicenseExpiryReminder() {
+        if (licenseExpiryReminded) return;
+        if (!store.isFullAccess()) return;
+        long daysLeft = store.license.daysRemaining;
+        if (daysLeft < 0 || daysLeft > 3) return;
+        licenseExpiryReminded = true;
+        String expText = store.license.expiryDate != null ? store.license.expiryDate.toString() : "";
+        String msg = daysLeft == 0
+                ? "Your Full Access license expires TODAY (" + expText + "). Please renew to avoid interruption."
+                : "Your Full Access license expires in " + daysLeft + " day" + (daysLeft == 1 ? "" : "s")
+                  + " (" + expText + "). Please renew soon.";
+        AppLogger.get().warn("License", "License expiry reminder (" + daysLeft + "d left)", msg);
+        AppLogger.notifyDesktop("License Expiring Soon", msg, true);
+        SwingUtilities.invokeLater(() -> {
+            if (isShowing()) {
+                JOptionPane.showMessageDialog(
+                        MainFrame.this,
+                        msg,
+                        "License Expiry Reminder",
+                        JOptionPane.WARNING_MESSAGE);
+            }
+        });
     }
 
     private JPanel buildSidebar() {

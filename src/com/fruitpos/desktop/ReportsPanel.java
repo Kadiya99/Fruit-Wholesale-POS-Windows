@@ -169,68 +169,96 @@ public final class ReportsPanel extends JPanel {
         return p;
     }
 
+    private static final class HistoryEntry {
+        final String text;
+        final java.util.function.Consumer<Component> onPrint;
+        HistoryEntry(String text, java.util.function.Consumer<Component> onPrint) {
+            this.text = text;
+            this.onPrint = onPrint;
+        }
+        @Override public String toString() { return text; }
+    }
+
+    private void openSalePrintOutput(Component parent, Sale sl) {
+        Strings s = store.strings();
+        ReceiptPrinter.showPreviewDialog(parent, store,
+                ReceiptPrinter.renderSaleReceipt(sl, store.settings, s, false),
+                sl.isCheque ? (sl.invoiceNo + " — Customer Copy") : sl.invoiceNo);
+        if (sl.isCheque) {
+            ReceiptPrinter.showPreviewDialog(parent, store,
+                    ReceiptPrinter.renderSaleReceipt(sl, store.settings, s, true),
+                    sl.invoiceNo + " — Shop Copy (Signature)");
+        }
+    }
+
     private void openDailyMetricBriefHistory(int rowIdx, String title, DailyReportSummary d) {
-        List<String> lines = new ArrayList<>();
+        List<HistoryEntry> entries = new ArrayList<>();
+        Strings s = store.strings();
         switch (rowIdx) {
             case 0:
             case 1:
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
-                    lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                    String line = sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
                             + sl.customerName + " (" + sl.paymentMode.toUpperCase() + ")"
                             + (sl.discount > 0 ? " Disc:-" + UiTheme.money(sl.discount) : "")
-                            + " = Rs. " + UiTheme.money(sl.totalAmount));
+                            + " = Rs. " + UiTheme.money(sl.totalAmount);
+                    entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
                 }
-                lines.add("Total: Rs. " + UiTheme.money(d.totalSales) + " (" + d.invoiceCount + " invoices)");
+                entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.totalSales) + " (" + d.invoiceCount + " invoices)", null));
                 break;
             case 2:
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
                     if ("cash".equals(sl.paymentMode) || ("partial".equals(sl.paymentMode) && sl.paidAmount > 0)) {
-                        lines.add(sl.invoiceNo + " " + sl.customerName + " (" + sl.paymentMode.toUpperCase() + "): Rs. " + UiTheme.money(sl.paidAmount));
+                        String line = sl.invoiceNo + " " + sl.customerName + " (" + sl.paymentMode.toUpperCase() + "): Rs. " + UiTheme.money(sl.paidAmount);
+                        entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
                     }
                 }
-                lines.add("Total: Rs. " + UiTheme.money(d.cashSales + d.partialCashCollected));
+                entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.cashSales + d.partialCashCollected), null));
                 break;
             case 3:
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
                     if ("bank".equals(sl.paymentMode)) {
-                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
-                                + sl.customerName + " (BANK): Rs. " + UiTheme.money(sl.paidAmount));
+                        String line = sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                                + sl.customerName + " (BANK): Rs. " + UiTheme.money(sl.paidAmount);
+                        entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
                     }
                 }
-                lines.add("Total Bank Sales: Rs. " + UiTheme.money(d.bankSales));
+                entries.add(new HistoryEntry("Total Bank Sales: Rs. " + UiTheme.money(d.bankSales), null));
                 break;
             case 4: {
                 double cashCrSum = 0.0, chqCrSum = 0.0;
-                lines.add("=== CASH CREDIT HISTORY ===");
+                entries.add(new HistoryEntry("=== CASH CREDIT HISTORY ===", null));
                 int cashCnt = 0;
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
                     if (!sl.isCheque && sl.balanceAmount > 0.001) {
                         cashCrSum += sl.balanceAmount;
                         cashCnt++;
-                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                        String line = sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
                                 + sl.customerName + " | Given: Rs. " + UiTheme.money(sl.balanceAmount)
-                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
+                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance());
+                        entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
                     }
                 }
-                if (cashCnt == 0) lines.add("  (None)");
-                lines.add("Cash Credit Subtotal (" + cashCnt + "): Rs. " + UiTheme.money(cashCrSum));
-                lines.add("");
-                lines.add("=== CHEQUE CREDIT HISTORY ===");
+                if (cashCnt == 0) entries.add(new HistoryEntry("  (None)", null));
+                entries.add(new HistoryEntry("Cash Credit Subtotal (" + cashCnt + "): Rs. " + UiTheme.money(cashCrSum), null));
+                entries.add(new HistoryEntry("", null));
+                entries.add(new HistoryEntry("=== CHEQUE CREDIT HISTORY ===", null));
                 int chqCnt = 0;
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
                     if (sl.isCheque && sl.balanceAmount > 0.001) {
                         chqCrSum += sl.balanceAmount;
                         chqCnt++;
                         String chqTag = sl.chequeNo != null && !sl.chequeNo.isEmpty() ? " [" + sl.chequeNo + "]" : " [CHEQUE]";
-                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                        String line = sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
                                 + sl.customerName + chqTag + " | Given: Rs. " + UiTheme.money(sl.balanceAmount)
-                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
+                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance());
+                        entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
                     }
                 }
-                if (chqCnt == 0) lines.add("  (None)");
-                lines.add("Cheque Credit Subtotal (" + chqCnt + "): Rs. " + UiTheme.money(chqCrSum));
-                lines.add("--------------------------------");
-                lines.add("Total Credit Given: Rs. " + UiTheme.money(d.creditGiven));
+                if (chqCnt == 0) entries.add(new HistoryEntry("  (None)", null));
+                entries.add(new HistoryEntry("Cheque Credit Subtotal (" + chqCnt + "): Rs. " + UiTheme.money(chqCrSum), null));
+                entries.add(new HistoryEntry("--------------------------------", null));
+                entries.add(new HistoryEntry("Total Credit Given: Rs. " + UiTheme.money(d.creditGiven), null));
                 break;
             }
             case 5: {
@@ -238,12 +266,13 @@ public final class ReportsPanel extends JPanel {
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
                     if (!sl.isCheque && sl.balanceAmount > 0.001) {
                         sum += sl.balanceAmount;
-                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                        String line = sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
                                 + sl.customerName + " | Cash Credit: Rs. " + UiTheme.money(sl.balanceAmount)
-                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
+                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance());
+                        entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
                     }
                 }
-                lines.add("Total Cash Credit: Rs. " + UiTheme.money(sum));
+                entries.add(new HistoryEntry("Total Cash Credit: Rs. " + UiTheme.money(sum), null));
                 break;
             }
             case 6: {
@@ -252,45 +281,52 @@ public final class ReportsPanel extends JPanel {
                     if (sl.isCheque && sl.balanceAmount > 0.001) {
                         sum += sl.balanceAmount;
                         String chqTag = sl.chequeNo != null && !sl.chequeNo.isEmpty() ? " [" + sl.chequeNo + "]" : " [CHEQUE]";
-                        lines.add(sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
+                        String line = sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
                                 + sl.customerName + chqTag + " | Cheque Credit: Rs. " + UiTheme.money(sl.balanceAmount)
-                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance()));
+                                + " | Open: Rs. " + UiTheme.money(sl.remainingBalance());
+                        entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
                     }
                 }
-                lines.add("Total Cheque Credit: Rs. " + UiTheme.money(sum));
+                entries.add(new HistoryEntry("Total Cheque Credit: Rs. " + UiTheme.money(sum), null));
                 break;
             }
             case 7:
                 for (CreditPayment cp : store.getCreditPaymentsForDate(selectedDate)) {
-                    lines.add(cp.receiptNo + " [" + TIME_FMT.format(Models.parseIso(cp.paidAt)) + "] "
-                            + cp.customerName + ": Rs. " + UiTheme.money(cp.amount));
+                    String line = cp.receiptNo + " [" + TIME_FMT.format(Models.parseIso(cp.paidAt)) + "] "
+                            + cp.customerName + ": Rs. " + UiTheme.money(cp.amount);
+                    entries.add(new HistoryEntry(line, p -> ReceiptPrinter.showPreviewDialog(p, store,
+                            ReceiptPrinter.renderCreditPaymentReceipt(cp, store.settings, s), cp.receiptNo)));
                 }
-                lines.add("Total: Rs. " + UiTheme.money(d.creditPaymentsCollected));
+                entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.creditPaymentsCollected), null));
                 break;
             case 8:
                 for (SaleReturn r : store.getSaleReturnsForDate(selectedDate)) {
-                    lines.add(r.returnNo + " (" + r.invoiceNo + ") "
+                    String line = r.returnNo + " (" + r.invoiceNo + ") "
                             + Models.resolveFruitForLang(r.fruitName, store.settings.language)
-                            + ": Rs. " + UiTheme.money(r.returnAmount) + " [" + r.refundMode + "]");
+                            + ": Rs. " + UiTheme.money(r.returnAmount) + " [" + r.refundMode + "]";
+                    entries.add(new HistoryEntry(line, p -> ReceiptPrinter.showPreviewDialog(p, store,
+                            ReceiptPrinter.renderReturnReceipt(r, store.settings, s), r.returnNo)));
                 }
-                lines.add("Total: Rs. " + UiTheme.money(d.totalReturns));
+                entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.totalReturns), null));
                 break;
             case 9:
                 for (LaborPayment lp : store.getLaborPaymentsForDate(selectedDate)) {
-                    lines.add(lp.voucherNo + " [" + TIME_FMT.format(Models.parseIso(lp.paidAt)) + "] "
-                            + lp.workerName + ": Rs. " + UiTheme.money(lp.amount));
+                    String line = lp.voucherNo + " [" + TIME_FMT.format(Models.parseIso(lp.paidAt)) + "] "
+                            + lp.workerName + ": Rs. " + UiTheme.money(lp.amount);
+                    entries.add(new HistoryEntry(line, p -> ReceiptPrinter.showPreviewDialog(p, store,
+                            ReceiptPrinter.renderLaborReceipt(lp, store.settings, s), lp.voucherNo)));
                 }
-                lines.add("Total: Rs. " + UiTheme.money(d.laborPaymentsTotal));
+                entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.laborPaymentsTotal), null));
                 break;
             default:
-                lines.add("Cash Sales: + Rs. " + UiTheme.money(d.cashSales));
-                lines.add("Partial Cash: + Rs. " + UiTheme.money(d.partialCashCollected));
-                lines.add("Credit Collected: + Rs. " + UiTheme.money(d.creditPaymentsCollected));
-                lines.add("Cash Refunds: - Rs. " + UiTheme.money(d.cashRefunds));
-                lines.add("Other Payments: - Rs. " + UiTheme.money(d.laborPaymentsTotal));
-                lines.add("Cash in Hand: Rs. " + UiTheme.money(d.totalCashInHand()));
+                entries.add(new HistoryEntry("Cash Sales: + Rs. " + UiTheme.money(d.cashSales), null));
+                entries.add(new HistoryEntry("Partial Cash: + Rs. " + UiTheme.money(d.partialCashCollected), null));
+                entries.add(new HistoryEntry("Credit Collected: + Rs. " + UiTheme.money(d.creditPaymentsCollected), null));
+                entries.add(new HistoryEntry("Cash Refunds: - Rs. " + UiTheme.money(d.cashRefunds), null));
+                entries.add(new HistoryEntry("Other Payments: - Rs. " + UiTheme.money(d.laborPaymentsTotal), null));
+                entries.add(new HistoryEntry("Cash in Hand: Rs. " + UiTheme.money(d.totalCashInHand()), null));
         }
-        showBriefHistoryDialog(title + " — " + store.strings().briefHistory(), lines);
+        showBriefHistoryEntriesDialog(title + " — " + store.strings().briefHistory(), entries);
     }
 
     private void printDailySummary() {
@@ -385,23 +421,25 @@ public final class ReportsPanel extends JPanel {
                 int row = tbl.getSelectedRow();
                 if (row >= 0 && row < summaries.size()) {
                     VendorUnsettledSummary v = summaries.get(row);
-                    List<String> lines = new ArrayList<>();
-                    lines.add("Vendor: " + v.vendor.displayNameWithArea());
-                    lines.add("Remaining Stock: " + String.format("%.1f Kg / %d Boxes", v.remainingStockKg, v.remainingStockBoxes));
-                    lines.add("Gross Unsettled Sales: Rs. " + UiTheme.money(v.unsettledGrossSales));
-                    lines.add("Commission: Rs. " + UiTheme.money(v.unsettledCommission));
-                    lines.add("Net Payable: Rs. " + UiTheme.money(v.unsettledPayable));
-                    lines.add("--- Unsettled Sold Items ---");
+                    List<HistoryEntry> entries = new ArrayList<>();
+                    entries.add(new HistoryEntry("Vendor: " + v.vendor.displayNameWithArea(), null));
+                    entries.add(new HistoryEntry("Remaining Stock: " + String.format("%.1f Kg / %d Boxes", v.remainingStockKg, v.remainingStockBoxes), null));
+                    entries.add(new HistoryEntry("Gross Unsettled Sales: Rs. " + UiTheme.money(v.unsettledGrossSales), null));
+                    entries.add(new HistoryEntry("Commission: Rs. " + UiTheme.money(v.unsettledCommission), null));
+                    entries.add(new HistoryEntry("Net Payable: Rs. " + UiTheme.money(v.unsettledPayable), null));
+                    entries.add(new HistoryEntry("--- Unsettled Sold Items ---", null));
                     for (SaleItem it : store.getUnsettledSaleItemsForVendor(v.vendor.id)) {
-                        lines.add("• " + Models.resolveFruitForLang(it.fruitName, store.settings.language)
-                                + " (" + it.batchCode + "): Rs. " + UiTheme.money(it.lineTotal));
+                        entries.add(new HistoryEntry("• " + Models.resolveFruitForLang(it.fruitName, store.settings.language)
+                                + " (" + it.batchCode + "): Rs. " + UiTheme.money(it.lineTotal), null));
                     }
-                    lines.add("--- Past Settlements ---");
+                    entries.add(new HistoryEntry("--- Past Settlements (Click to Print) ---", null));
                     for (VendorSettlement st : store.getSettlementsForVendor(v.vendor.id)) {
-                        lines.add("• " + st.settlementNo + " (" + DT_FMT.format(Models.parseIso(st.settledAt))
-                                + "): Rs. " + UiTheme.money(st.netPayable));
+                        entries.add(new HistoryEntry("• " + st.settlementNo + " (" + DT_FMT.format(Models.parseIso(st.settledAt))
+                                + "): Rs. " + UiTheme.money(st.netPayable),
+                                parentComp -> ReceiptPrinter.showPreviewDialog(parentComp, store,
+                                        ReceiptPrinter.renderSettlementReceipt(st, store.settings, s), st.settlementNo)));
                     }
-                    showBriefHistoryDialog("Vendor Statement — " + v.vendor.name, lines);
+                    showBriefHistoryEntriesDialog("Vendor Statement — " + v.vendor.name, entries);
                 }
             }
         });
@@ -641,30 +679,87 @@ public final class ReportsPanel extends JPanel {
         return val;
     }
 
-    private void showBriefHistoryDialog(String title, List<String> lines) {
+    private void showBriefHistoryEntriesDialog(String title, List<HistoryEntry> entries) {
         boolean dark = store.settings.darkMode;
+        Strings s = store.strings();
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), title, Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(640, 480);
+        dlg.setSize(680, 500);
         dlg.setLocationRelativeTo(this);
         JPanel root = new JPanel(new BorderLayout(10, 10));
         root.setBackground(UiTheme.bg(dark));
         root.setBorder(new EmptyBorder(12, 12, 12, 12));
 
-        JTextArea area = new JTextArea(lines.isEmpty() ? store.strings().noData() : String.join("\n", lines));
-        area.setEditable(false);
-        area.setFont(UiTheme.monoFont(Font.PLAIN, 13));
-        area.setBackground(UiTheme.card(dark));
-        area.setForeground(UiTheme.text(dark));
-        area.setBorder(new EmptyBorder(12, 14, 12, 14));
-        root.add(UiTheme.styledScroll(area, dark), BorderLayout.CENTER);
+        boolean hasPrintable = false;
+        List<String> plainLines = new ArrayList<>();
+        DefaultListModel<HistoryEntry> model = new DefaultListModel<>();
+        for (HistoryEntry he : entries) {
+            model.addElement(he);
+            plainLines.add(he.text);
+            if (he.onPrint != null) hasPrintable = true;
+        }
+
+        if (hasPrintable) {
+            JLabel hint = new JLabel(s.t(
+                    "ඕනෑම බිල්පතක්/රිසිට්පතක් මුද්‍රණ පෙරදසුන බැලීමට එය මත ක්ලික් කරන්න",
+                    "Click any bill / receipt row below to open its Print Output"));
+            hint.setFont(UiTheme.uiFont(Font.BOLD, 12));
+            hint.setForeground(UiTheme.PRIMARY);
+            root.add(hint, BorderLayout.NORTH);
+        }
+
+        JList<HistoryEntry> list = new JList<>(model);
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.setFont(UiTheme.monoFont(Font.PLAIN, 13));
+        list.setBackground(UiTheme.card(dark));
+        list.setForeground(UiTheme.text(dark));
+        list.setFixedCellHeight(30);
+        list.setCellRenderer((jl, val, idx, isSel, hasFocus) -> {
+            String prefix = val.onPrint != null ? "[PRINT] " : "        ";
+            JLabel l = new JLabel(prefix + val.text);
+            l.setOpaque(true);
+            l.setFont(UiTheme.monoFont(val.onPrint != null ? Font.BOLD : Font.PLAIN, 13));
+            l.setBorder(new EmptyBorder(3, 10, 3, 10));
+            if (isSel) {
+                l.setBackground(UiTheme.PRIMARY);
+                l.setForeground(Color.WHITE);
+            } else {
+                l.setBackground(UiTheme.card(dark));
+                l.setForeground(val.onPrint != null ? UiTheme.text(dark) : UiTheme.muted(dark));
+            }
+            return l;
+        });
+        list.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                int idx = list.locationToIndex(e.getPoint());
+                if (idx >= 0 && idx < model.size()) {
+                    HistoryEntry sel = model.get(idx);
+                    if (sel.onPrint != null) {
+                        sel.onPrint.accept(dlg);
+                    }
+                }
+            }
+        });
+        root.add(UiTheme.styledScroll(list, dark), BorderLayout.CENTER);
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
         foot.setOpaque(false);
-        JButton printBtn = UiTheme.primaryButton(store.strings().printReport());
+        if (hasPrintable) {
+            JButton openBillBtn = UiTheme.accentButton(s.t("තෝරාගත් බිල බලන්න", "View Selected Bill"), UiTheme.ACCENT_TEAL);
+            openBillBtn.addActionListener(e -> {
+                HistoryEntry sel = list.getSelectedValue();
+                if (sel != null && sel.onPrint != null) {
+                    sel.onPrint.accept(dlg);
+                } else {
+                    JOptionPane.showMessageDialog(dlg, s.t("කරුණාකර [PRINT] බිල්පතක් තෝරන්න", "Please select a [PRINT] bill row."));
+                }
+            });
+            foot.add(openBillBtn);
+        }
+        JButton printBtn = UiTheme.primaryButton(s.printReport());
         printBtn.addActionListener(e -> ReceiptPrinter.showPreviewDialog(dlg, store,
-                ReceiptPrinter.renderReportReceipt(title, selectedDate.format(DATE_FMT), lines, store.settings),
+                ReceiptPrinter.renderReportReceipt(title, selectedDate.format(DATE_FMT), plainLines, store.settings),
                 title));
-        JButton closeBtn = UiTheme.secondaryButton(store.strings().close(), dark);
+        JButton closeBtn = UiTheme.secondaryButton(s.close(), dark);
         closeBtn.addActionListener(e -> dlg.dispose());
         foot.add(printBtn);
         foot.add(closeBtn);

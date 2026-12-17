@@ -469,7 +469,7 @@ public final class ReceiptPrinter {
     }
 
     private static void addHeader(List<Line> lines, ShopSettings settings, Strings s, int width) {
-        if (!settings.showShopDetailsOnBill && !settings.thermalHeaderPath.isEmpty()) return;
+        if (!settings.showShopDetailsOnBill && activeIsFullAccess && !settings.thermalHeaderPath.isEmpty()) return;
         boolean wide = width > 400;
         String shop = settings.activeShopName().trim();
         if (!shop.isEmpty()) {
@@ -551,12 +551,39 @@ public final class ReceiptPrinter {
         return out;
     }
 
+    private static final Map<BufferedImage, BufferedImage> SHARE_VARIANTS =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** Returns the share-ready variant (Company Logo header, never B&W thermal header). */
+    public static BufferedImage getShareVariant(BufferedImage printImg) {
+        if (printImg == null) return null;
+        BufferedImage share = SHARE_VARIANTS.get(printImg);
+        return share != null ? share : printImg;
+    }
+
     private static BufferedImage composeBitmap(int width, ShopSettings settings, List<Line> lines) {
+        String printHeader = activeIsFullAccess ? settings.thermalHeaderPath : null;
+        BufferedImage printImg = composeBitmapWithHeader(width, settings, lines, printHeader);
+
+        String shareHeader = settings.companyLogoPath;
+        boolean hasShareLogo = shareHeader != null && !shareHeader.trim().isEmpty() && new File(shareHeader).exists();
+        boolean hasPrintHeader = printHeader != null && !printHeader.trim().isEmpty() && new File(printHeader).exists();
+        if (hasShareLogo) {
+            SHARE_VARIANTS.put(printImg, composeBitmapWithHeader(width, settings, lines, shareHeader));
+        } else if (hasPrintHeader) {
+            // B&W thermal header is strictly for printing only — omit it when sharing
+            SHARE_VARIANTS.put(printImg, composeBitmapWithHeader(width, settings, lines, null));
+        }
+        return printImg;
+    }
+
+    private static BufferedImage composeBitmapWithHeader(
+            int width, ShopSettings settings, List<Line> lines, String headerPath) {
         BufferedImage headerImg = null;
         int headerH = 0;
-        if (settings.thermalHeaderPath != null && !settings.thermalHeaderPath.trim().isEmpty()) {
+        if (headerPath != null && !headerPath.trim().isEmpty()) {
             try {
-                File f = new File(settings.thermalHeaderPath);
+                File f = new File(headerPath);
                 if (f.exists()) {
                     BufferedImage raw = ImageIO.read(f);
                     if (raw != null) {
@@ -959,13 +986,14 @@ public final class ReceiptPrinter {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
         actions.setOpaque(false);
         actions.setBorder(new EmptyBorder(4, 8, 4, 8));
+        BufferedImage shareImg = getShareVariant(img);
         JButton savePng = UiTheme.secondaryButton("Share / Save PNG", dark);
         savePng.addActionListener(e -> {
             JFileChooser fc = new JFileChooser();
             fc.setSelectedFile(new File(title.replaceAll("[^a-zA-Z0-9_-]", "_") + ".png"));
             if (fc.showSaveDialog(dlg) == JFileChooser.APPROVE_OPTION) {
                 try {
-                    ImageIO.write(img, "png", fc.getSelectedFile());
+                    ImageIO.write(shareImg, "png", fc.getSelectedFile());
                     JOptionPane.showMessageDialog(dlg, "PNG saved:\n" + fc.getSelectedFile().getAbsolutePath());
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(dlg, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
@@ -979,7 +1007,7 @@ public final class ReceiptPrinter {
             fc.setSelectedFile(new File(title.replaceAll("[^a-zA-Z0-9_-]", "_") + ".pdf"));
             if (fc.showSaveDialog(dlg) == JFileChooser.APPROVE_OPTION) {
                 try {
-                    saveImageAsPdf(img, fc.getSelectedFile());
+                    saveImageAsPdf(shareImg, fc.getSelectedFile());
                     JOptionPane.showMessageDialog(dlg, "PDF saved:\n" + fc.getSelectedFile().getAbsolutePath());
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(dlg, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);

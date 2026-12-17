@@ -242,6 +242,14 @@ public final class DataStore {
         map.put("old_credit_entries", mapList(oldCreditEntries, OldCreditEntry::toMap));
         map.put("labor_payments", mapList(laborPayments, LaborPayment::toMap));
 
+        String ownerPhone = (settings.signedInPhone != null && !settings.signedInPhone.trim().isEmpty())
+                ? settings.signedInPhone.trim()
+                : (!settings.phones.isEmpty() ? settings.phones.get(0).trim() : "");
+        String ownerUid = (firebase != null && firebase.uid != null) ? firebase.uid.trim() : "";
+        map.put("backup_owner_phone", ownerPhone);
+        map.put("backup_owner_phone_normalized", normalizePhoneForOwnership(ownerPhone));
+        map.put("backup_owner_uid", ownerUid);
+
         Map<String, Object> settingsMap = settings.toMap();
         if (!includeLocalAccount) {
             settingsMap.remove("license_key");
@@ -445,9 +453,68 @@ public final class DataStore {
         AppLogger.get().info("Backup", "Exported offline JSON backup", target.toString());
     }
 
+    public static String normalizePhoneForOwnership(String raw) {
+        if (raw == null) return "";
+        String digits = raw.replaceAll("\\D", "");
+        if (digits.isEmpty()) return "";
+        return digits.length() > 9 ? digits.substring(digits.length() - 9) : digits;
+    }
+
+    /**
+     * Verifies offline backup ownership: restores ONLY if either the Phone Number
+     * OR the Firebase UID matches the current device/account.
+     */
+    public static boolean isBackupOwnerAuthorized(
+            String backupOwnerPhone, String backupOwnerUid,
+            String currentPhone, String currentUid, List<String> currentShopPhones) {
+        String bPhone = normalizePhoneForOwnership(backupOwnerPhone);
+        String bUid = backupOwnerUid == null ? "" : backupOwnerUid.trim();
+        String cUid = currentUid == null ? "" : currentUid.trim();
+
+        Set<String> localPhones = new HashSet<>();
+        String cp = normalizePhoneForOwnership(currentPhone);
+        if (!cp.isEmpty()) localPhones.add(cp);
+        if (currentShopPhones != null) {
+            for (String p : currentShopPhones) {
+                String np = normalizePhoneForOwnership(p);
+                if (!np.isEmpty()) localPhones.add(np);
+            }
+        }
+        boolean phoneMatched = !bPhone.isEmpty() && localPhones.contains(bPhone);
+        boolean uidMatched = !bUid.isEmpty() && !cUid.isEmpty() && bUid.equals(cUid);
+        return phoneMatched || uidMatched;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static String[] extractBackupOwnerMetadata(Map<String, Object> decoded) {
+        String phone = MiniJson.str(decoded, "backup_owner_phone_normalized", "").trim();
+        if (phone.isEmpty()) phone = MiniJson.str(decoded, "backup_owner_phone", "").trim();
+        if (phone.isEmpty() && decoded.get("shop_settings") instanceof Map<?, ?>) {
+            Map<String, Object> sm = (Map<String, Object>) decoded.get("shop_settings");
+            String signed = MiniJson.str(sm, "signed_in_phone", "").trim();
+            if (!signed.isEmpty()) {
+                phone = signed;
+            } else if (sm.get("phones") instanceof Collection<?>) {
+                for (Object o : (Collection<?>) sm.get("phones")) {
+                    String s = o == null ? "" : o.toString().trim();
+                    if (!s.isEmpty()) { phone = s; break; }
+                }
+            }
+        }
+        String uid = MiniJson.str(decoded, "backup_owner_uid", "").trim();
+        return new String[]{phone, uid};
+    }
+
     public synchronized void importBackupFromFile(Path source) throws IOException {
         String raw = Files.readString(source, StandardCharsets.UTF_8);
-        importFullBackupMap(MiniJson.parseObject(raw), true);
+        Map<String, Object> decoded = MiniJson.parseObject(raw);
+        String[] owner = extractBackupOwnerMetadata(decoded);
+        String curUid = (firebase != null && firebase.uid != null) ? firebase.uid.trim() : "";
+        if (!isBackupOwnerAuthorized(owner[0], owner[1], settings.signedInPhone, curUid, settings.phones)) {
+            throw new IllegalStateException(
+                    "Offline backup restore blocked: neither the Phone Number nor Firebase UID in this backup matches your account.");
+        }
+        importFullBackupMap(decoded, true);
         save();
         AppLogger.get().info("Backup", "Restored offline JSON backup", source.toString());
         notifyChanged();
@@ -459,6 +526,9 @@ public final class DataStore {
      * Must only be invoked after POS License Admin approval.
      */
     public synchronized void clearShopSalesHistory() {
+        if (!isFullAccess()) {
+            throw new IllegalStateException("Clear Shop Sale History requires Full Access.");
+        }
         batches.clear();
         sales.clear();
         saleReturns.clear();
@@ -880,6 +950,9 @@ public final class DataStore {
     }
 
     public synchronized OldCreditEntry recordOldCreditEntry(Customer customer, double amount, String notes, String recordedAtIso) {
+        if (!isFullAccess()) {
+            throw new IllegalStateException("Old Credit History requires Full Access.");
+        }
         OldCreditEntry oc = new OldCreditEntry();
         oc.id = nextId(oldCreditEntries, x -> x.id);
         oc.entryNo = "#OC-" + (1000 + oc.id);
@@ -1046,7 +1119,7 @@ public final class DataStore {
             balance = 0.0;
         }
 
-        boolean effCheque = "credit".equals(paymentMode) && isCheque;
+        boolean effCheque = isFullAccess() && "credit".equals(paymentMode) && isCheque;
         boolean effIncludePrev = customer != null && includePreviousBalance && customer.outstandingBalance > 0.001;
         double prevBalSnapshot = effIncludePrev ? round2(customer.outstandingBalance) : 0.0;
 
@@ -1089,6 +1162,11 @@ public final class DataStore {
         save();
         notifyChanged();
         onBillIssuedForFirebaseSync();
+        AppLogger.notifyDesktop(
+                "Bill Released: " + sale.invoiceNo,
+                sale.customerName + " • Rs. " + String.format("%.2f", sale.totalAmount)
+                        + " (" + sale.paymentMode.toUpperCase() + ")",
+                false);
         return sale;
     }
 
