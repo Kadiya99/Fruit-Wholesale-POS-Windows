@@ -861,6 +861,11 @@ public final class PosBillingPanel extends JPanel {
             }
             selectedBatch = refreshed;
         }
+        // Auto-select automatically when there is only ONE active stock batch in total
+        if (avail.size() == 1) {
+            selectedBatch = avail.get(0);
+            selectedVendorSource = selectedBatch.sourceDisplayName();
+        }
         if (selectedVendorSource != null && !groups.containsKey(selectedVendorSource)) {
             selectedVendorSource = null;
         }
@@ -1266,7 +1271,7 @@ public final class PosBillingPanel extends JPanel {
         }
     }
 
-    private void openLaborPaymentDialog() {
+    public void openLaborPaymentDialog() {
         Strings s = store.strings();
         boolean dark = store.settings.darkMode;
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborPayment(), Dialog.ModalityType.APPLICATION_MODAL);

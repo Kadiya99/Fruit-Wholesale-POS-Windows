@@ -4,6 +4,30 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.2.3] — 2026-12-19
+
+### ✨ New Features & Improvements
+- **Clear Stock (`Add as Damage` or `Remove`) & Damage Stock on Vendor Settlement**:
+  - Replaced "Close Selected Lot" in **Vendors → Stocks** with **Clear Stock (Damage / Remove)** allowing leftover stock to be recorded as **Damage** (with optional reason) or **Removed**.
+  - Unsettled Vendor **Damage Stock** is automatically attached on settlement and printed in a dedicated **DAMAGE STOCK / නාස්ති තොග** section on the **Vendor Settlement Bill**.
+- **Today's Sale Report Print — Sold Items & Prices**:
+  - Printing **Today's Sale** in **Reports** (as well as Daily Sales Brief History) now includes an itemized **Sold Items & Prices** breakdown.
+- **Rename Transport Charge → Other Charge**:
+  - Renamed **Transport Charge / ප්‍රවාහන ගාස්තු** to **Other Charge / වෙනත් ගාස්තු** across POS Billing and printed receipts.
+- **Auto-Select Single Active Stock in POS Billing**:
+  - When only **1** active stock batch exists, POS Billing automatically selects it.
+- **Exit Confirmation with Backup Before Exit**:
+  - Closing the desktop window now shows an **Exit Confirmation** dialog with **Backup Before Exit** (saves a timestamped JSON backup before exiting), **Exit**, and **Cancel**.
+
+### 🐛 Navigation Fixes
+- **Fixed "Other Payments" Quick Action Redirect**:
+  - Clicking **Other Payments** in Dashboard Quick Actions now opens the **Other Payments** dialog directly instead of only switching to POS Billing.
+
+### 🔐 Security & Documentation
+- Updated `SECURITY.md`, `README.md`, `build.bat`, and GitHub Actions workflow to `v1.2.3`.
+
+---
+
 ## [v1.2.2] — 2026-12-17
 
 ### ✨ New Features & Improvements

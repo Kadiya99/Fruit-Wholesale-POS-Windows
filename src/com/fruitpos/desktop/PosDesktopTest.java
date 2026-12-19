@@ -21,7 +21,8 @@ public final class PosDesktopTest {
         testV116Features();
         testSecurityHardening();
         testV122Features();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (8/8)!");
+        testV123Features();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (9/9)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -486,8 +487,7 @@ public final class PosDesktopTest {
     }
 
     private static void testV122Features() throws Exception {
-        // 1. Version check & simplePosMode round-trip
-        assertTrue("1.2.2".equals(Models.APP_VERSION), "Expected APP_VERSION 1.2.2, got " + Models.APP_VERSION);
+        // 1. Version progression & simplePosMode round-trip
         assertTrue(AppUpdateService.compareVersions("1.2.2", "1.2.1") > 0, "1.2.2 must be newer than 1.2.1");
         ShopSettings sCfg = new ShopSettings();
         assertTrue(!sCfg.simplePosMode, "simplePosMode should default to false");
@@ -565,6 +565,53 @@ public final class PosDesktopTest {
         assertTrue(freeShare.getHeight() > freePrint.getHeight() + 120,
                 "Free Tier must omit B&W thermal header on print while still using Company Logo on share");
         ReceiptPrinter.activeIsFullAccess = true;
+    }
+
+    private static void testV123Features() throws Exception {
+        // 1. Version check & Other Charge rename
+        assertTrue("1.2.3".equals(Models.APP_VERSION), "Expected APP_VERSION 1.2.3, got " + Models.APP_VERSION);
+        assertTrue(AppUpdateService.compareVersions("1.2.3", "1.2.2") > 0, "1.2.3 must be newer than 1.2.2");
+        assertTrue("Other Charge".equals(new Strings("en").transportFee()), "transportFee must be renamed to Other Charge");
+        assertTrue("වෙනත් ගාස්තු".equals(new Strings("si").transportFee()), "Sinhala transportFee must be වෙනත් ගාස්තු");
+
+        // 2. Clear Stock (Add as Damage vs Remove) & Vendor Settlement Damage Stock inclusion
+        Path tmp = Files.createTempDirectory("fruit_pos_v123_test_");
+        DataStore store = new DataStore(tmp);
+        String proKey = LicenseEngine.generateAutoTrialKey(store.deviceId, LocalDate.now());
+        store.completePhoneSignIn("0750750651", proKey);
+
+        Vendor v = store.addVendor("UG", "0775551111", "Dambulla");
+        FruitBatch bSoldAndDmg = store.addBatch(store.generateNextBatchCode(false, v.name), v.id, "අඹ / Mango", "kg", "vendor", 0, 0, "", 50, "");
+        FruitBatch bRemoveOnly = store.addBatch(store.generateNextBatchCode(false, v.name), v.id, "පේර / Guava", "kg", "vendor", 0, 0, "", 20, "");
+
+        // Remove unused stock batch -> completely deleted
+        store.clearOrRemoveBatch(bRemoveOnly.id);
+        assertTrue(store.findBatch(bRemoveOnly.id) == null, "Deleted batch must no longer exist");
+
+        // Sell 30 Kg, then Clear Remaining 20 Kg as Damage!
+        SaleItem si = new SaleItem();
+        si.batchId = bSoldAndDmg.id; si.batchCode = bSoldAndDmg.batchCode;
+        si.vendorId = v.id; si.vendorName = v.name;
+        si.fruitName = bSoldAndDmg.fruitName;
+        si.weightKg = 30; si.unitPrice = 200; si.lineTotal = 6000;
+        store.completeSale(null, "Walk-in", "cash", Collections.singletonList(si), 6000, 0, 0, 0, "");
+
+        store.markBatchAsDamage(bSoldAndDmg.id, "Spoiled in rain");
+        FruitBatch afterDmg = store.findBatch(bSoldAndDmg.id);
+        assertTrue(afterDmg.isClosed && afterDmg.hasDamage(), "Damaged batch must be closed with hasDamage()");
+        assertTrue(Math.abs(afterDmg.damagedWeightKg - 20.0) < 0.01, "Expected 20 Kg damaged, got " + afterDmg.damagedWeightKg);
+        assertTrue(Math.abs(afterDmg.remainingWeightKg) < 0.01, "Remaining weight must be 0 after damage clear");
+
+        List<FruitBatch> unsettledDmg = store.getUnsettledDamagedBatchesForVendor(v.id);
+        assertTrue(unsettledDmg.size() == 1, "Vendor must have 1 unsettled damaged batch");
+
+        // Settle vendor -> settlement must attach damagedBatches & render receipt cleanly!
+        VendorSettlement vs = store.settleVendor(v, 0, 5400, "With damage", null, null);
+        assertTrue(vs.damagedBatches.size() == 1, "VendorSettlement must include damaged batch");
+        assertTrue(store.getUnsettledDamagedBatchesForVendor(v.id).isEmpty(), "Damaged batch must be linked to settlement");
+
+        BufferedImage vsImg = ReceiptPrinter.renderSettlementReceipt(vs, store.settings, store.strings());
+        assertTrue(vsImg.getWidth() == 576 && vsImg.getHeight() > 200, "Settlement receipt with damage stock must render");
     }
 
     private static void assertTrue(boolean cond, String msg) {

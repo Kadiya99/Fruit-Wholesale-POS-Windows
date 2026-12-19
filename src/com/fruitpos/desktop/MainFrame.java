@@ -49,7 +49,13 @@ public final class MainFrame extends JFrame {
     public MainFrame(DataStore store) {
         super(store.strings().appTitle() + " — v" + Models.APP_VERSION);
         this.store = store;
-        setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                confirmExit();
+            }
+        });
         setSize(1280, 800);
         setMinimumSize(new Dimension(1024, 660));
         setLocationRelativeTo(null);
@@ -60,8 +66,11 @@ public final class MainFrame extends JFrame {
             }
         } catch (Exception ignored) {}
 
-        dashboardPanel = new DashboardPanel(store, this::navigateTo);
         posPanel = new PosBillingPanel(store);
+        dashboardPanel = new DashboardPanel(store, this::navigateTo, () -> {
+            navigateTo(1);
+            SwingUtilities.invokeLater(posPanel::openLaborPaymentDialog);
+        });
         vendorsPanel = new VendorsPanel(store, this::refreshAll);
         customersPanel = new CustomersPanel(store);
         reportsPanel = new ReportsPanel(store, this::refreshAll);
@@ -483,6 +492,58 @@ public final class MainFrame extends JFrame {
                         "Incorrect PIN (" + (5 - failedAttempts) + " attempts left).",
                         "Locked", JOptionPane.ERROR_MESSAGE);
             }
+        }
+    }
+
+    private void confirmExit() {
+        Strings s = store.strings();
+        Object[] options = {
+            s.t("Backup කර පිටවන්න", "Backup Before Exit"),
+            s.t("පිටවන්න", "Exit"),
+            s.cancel()
+        };
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                s.t(
+                    "පිටවීමට පෙර ඔබේ වෙළඳසැල් දත්ත Backup කිරීමට කැමතිද?",
+                    "Would you like to back up your shop data before exiting?"
+                ),
+                s.t("ඇප් එකෙන් පිටවන්නද?", "Exit Fruit Wholesale POS?"),
+                JOptionPane.YES_NO_CANCEL_OPTION,
+                JOptionPane.QUESTION_MESSAGE,
+                null,
+                options,
+                options[0]
+        );
+        if (choice == 0) {
+            // Backup Before Exit
+            JFileChooser fc = new JFileChooser();
+            String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+            fc.setSelectedFile(new File("fruit_pos_backup_" + stamp + ".json"));
+            if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+                try {
+                    store.exportBackupToFile(fc.getSelectedFile().toPath());
+                    JOptionPane.showMessageDialog(
+                            this,
+                            s.t("Backup සාර්ථකව සුරකින ලදී:\n", "Backup saved successfully:\n")
+                                    + fc.getSelectedFile().getAbsolutePath(),
+                            s.t("Backup සම්පූර්ණයි", "Backup Complete"),
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    dispose();
+                    System.exit(0);
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(
+                            this,
+                            s.t("Backup අසාර්ථකයි: ", "Backup failed: ") + ex.getMessage(),
+                            "Error",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                }
+            }
+        } else if (choice == 1) {
+            dispose();
+            System.exit(0);
         }
     }
 

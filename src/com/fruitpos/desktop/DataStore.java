@@ -379,6 +379,12 @@ public final class DataStore {
             st.items.addAll(netted.activeItems);
             st.returns.clear();
             st.returns.addAll(netted.postSettlementReturns);
+            st.damagedBatches.clear();
+            for (FruitBatch b : batches) {
+                if (b.damageSettlementId != null && b.damageSettlementId == st.id && b.hasDamage()) {
+                    st.damagedBatches.add(b);
+                }
+            }
         }
 
         for (Map<String, Object> r : readObjList(decoded.get("credit_payments"))) {
@@ -871,6 +877,64 @@ public final class DataStore {
         save();
         notifyChanged();
         scheduleCrossDevicePushIfEnabled();
+    }
+
+    /** Clears remaining stock in a batch as Damage Stock (printed on the Vendor Settlement Bill). */
+    public synchronized void markBatchAsDamage(int batchId, String damageNotes) {
+        FruitBatch b = findBatch(batchId);
+        if (b == null) return;
+        if (b.isBoxes()) {
+            b.damagedCrates += Math.max(0, b.remainingCrates);
+            b.remainingCrates = 0;
+        } else {
+            b.damagedWeightKg = Math.round((b.damagedWeightKg + Math.max(0.0, b.remainingWeightKg)) * 1000.0) / 1000.0;
+            b.remainingWeightKg = 0.0;
+        }
+        String note = damageNotes == null ? "" : damageNotes.trim();
+        b.damageNotes = !note.isEmpty() ? note : (b.damageNotes.isEmpty() ? "Damage" : b.damageNotes);
+        b.isClosed = true;
+        save();
+        notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
+    }
+
+    /** Clears remaining stock without adding Damage (removes batch if unused, else closes at 0 remaining). */
+    public synchronized void clearOrRemoveBatch(int batchId) {
+        boolean referenced = false;
+        for (Sale s : sales) {
+            for (SaleItem si : s.items) {
+                if (si.batchId == batchId) { referenced = true; break; }
+            }
+            if (referenced) break;
+        }
+        if (!referenced) {
+            for (SaleReturn sr : saleReturns) {
+                if (sr.batchId == batchId) { referenced = true; break; }
+            }
+        }
+        if (!referenced) {
+            batches.removeIf(b -> b.id == batchId);
+        } else {
+            FruitBatch b = findBatch(batchId);
+            if (b != null) {
+                b.remainingWeightKg = 0.0;
+                b.remainingCrates = 0;
+                b.isClosed = true;
+            }
+        }
+        save();
+        notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
+    }
+
+    public synchronized List<FruitBatch> getUnsettledDamagedBatchesForVendor(int vendorId) {
+        List<FruitBatch> out = new ArrayList<>();
+        for (FruitBatch b : batches) {
+            if (b.vendorId == vendorId && !b.isPurchased() && b.damageSettlementId == null && b.hasDamage()) {
+                out.add(b);
+            }
+        }
+        return out;
     }
 
     public synchronized List<FruitBatch> getAvailableBatches() {
@@ -1497,6 +1561,15 @@ public final class DataStore {
 
         for (SaleItem it : rawItems) it.settlementId = st.id;
         for (SaleReturn r : rawReturns) r.settlementId = st.id;
+
+        Set<Integer> settledBatchIds = new HashSet<>();
+        for (SaleItem it : activeItems) settledBatchIds.add(it.batchId);
+        for (FruitBatch dmg : getUnsettledDamagedBatchesForVendor(vendor.id)) {
+            if (!isSplit || settledBatchIds.contains(dmg.id)) {
+                dmg.damageSettlementId = st.id;
+                st.damagedBatches.add(dmg);
+            }
+        }
         settlements.add(0, st);
         save();
         notifyChanged();

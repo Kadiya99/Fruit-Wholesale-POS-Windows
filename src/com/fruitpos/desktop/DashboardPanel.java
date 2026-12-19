@@ -19,6 +19,7 @@ public final class DashboardPanel extends JPanel {
 
     private final DataStore store;
     private final IntConsumer onNavigateTab;
+    private final Runnable onOpenOtherPayments;
     private String billSearch = "";
     private String sortField = "date"; // date | name | invoice
     private boolean sortAsc = false;
@@ -37,8 +38,13 @@ public final class DashboardPanel extends JPanel {
     }
 
     public DashboardPanel(DataStore store, IntConsumer onNavigateTab) {
+        this(store, onNavigateTab, () -> onNavigateTab.accept(1));
+    }
+
+    public DashboardPanel(DataStore store, IntConsumer onNavigateTab, Runnable onOpenOtherPayments) {
         this.store = store;
         this.onNavigateTab = onNavigateTab;
+        this.onOpenOtherPayments = onOpenOtherPayments != null ? onOpenOtherPayments : () -> onNavigateTab.accept(1);
         setLayout(new BorderLayout(14, 14));
         setBorder(new EmptyBorder(16, 18, 16, 18));
         rebuild();
@@ -107,7 +113,7 @@ public final class DashboardPanel extends JPanel {
                     UiTheme.showFullAccessRequired(this, store, s.laborPayment(), this::rebuild);
                     return;
                 }
-                onNavigateTab.accept(1);
+                onOpenOtherPayments.run();
             });
             actionsCard.add(opBtn);
         }

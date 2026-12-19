@@ -402,6 +402,19 @@ public final class ReceiptPrinter {
             }
             lines.add(Line.hr());
         }
+        if (st.damagedBatches != null && !st.damagedBatches.isEmpty()) {
+            lines.add(Line.text(s.t("නාස්ති තොග (Damage Stock)", "DAMAGE STOCK"), bodySize, true, false));
+            for (FruitBatch dmg : st.damagedBatches) {
+                String fruit = Models.resolveFruitForLang(dmg.fruitName, settings.language);
+                String qty = dmg.isBoxes()
+                        ? (dmg.damagedCrates + " " + s.t("පෙට්ටි", "Boxes"))
+                        : String.format("%.1f Kg", dmg.damagedWeightKg);
+                String note = (dmg.damageNotes != null && !dmg.damageNotes.trim().isEmpty())
+                        ? (" (" + dmg.damageNotes.trim() + ")") : "";
+                lines.add(Line.kv(fruit + " [" + dmg.batchCode + "]" + note, qty, tableSize, false));
+            }
+            lines.add(Line.hr());
+        }
         lines.add(Line.kv(s.t("මුළු විකුණුම්", "Gross Sales"), "Rs. " + UiTheme.money(st.grossSales), bodySize, false));
         lines.add(Line.kv(s.t("කොමිස්", "Commission"), "- Rs. " + UiTheme.money(st.commissionAmount), bodySize, false));
         if (st.laborCharge > 0)

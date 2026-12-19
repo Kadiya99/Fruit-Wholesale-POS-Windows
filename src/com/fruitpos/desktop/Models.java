@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.2.2";
+    public static final String APP_VERSION = "1.2.3";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -136,10 +136,17 @@ public final class Models {
         public int remainingCrates;
         public String notes = "";
         public boolean isClosed;
+        public double damagedWeightKg;
+        public int damagedCrates;
+        public String damageNotes = "";
+        public Integer damageSettlementId;
         public String receivedAt = nowIso();
 
         public boolean isBoxes() { return "boxes".equals(stockUnit); }
         public boolean isPurchased() { return "purchased".equals(stockSource); }
+        public boolean hasDamage() {
+            return isBoxes() ? damagedCrates > 0 : damagedWeightKg > 0.001;
+        }
         public boolean hasRemainingStock() {
             return !isClosed && (isBoxes() ? remainingCrates > 0 : remainingWeightKg > 0.001);
         }
@@ -169,6 +176,10 @@ public final class Models {
             m.put("remaining_crates", remainingCrates);
             m.put("notes", notes);
             m.put("is_closed", isClosed ? 1 : 0);
+            m.put("damaged_weight_kg", damagedWeightKg);
+            m.put("damaged_crates", damagedCrates);
+            m.put("damage_notes", damageNotes);
+            m.put("damage_settlement_id", damageSettlementId);
             m.put("received_at", receivedAt);
             return m;
         }
@@ -192,6 +203,10 @@ public final class Models {
             b.remainingCrates = MiniJson.numInt(m, "remaining_crates", 0);
             b.notes = MiniJson.str(m, "notes", "");
             b.isClosed = MiniJson.bool(m, "is_closed", false);
+            b.damagedWeightKg = MiniJson.numDouble(m, "damaged_weight_kg", 0.0);
+            b.damagedCrates = MiniJson.numInt(m, "damaged_crates", 0);
+            b.damageNotes = MiniJson.str(m, "damage_notes", "");
+            b.damageSettlementId = MiniJson.numIntNullable(m, "damage_settlement_id");
             b.receivedAt = MiniJson.str(m, "received_at", nowIso());
             return b;
         }
@@ -592,6 +607,7 @@ public final class Models {
         public String settledAt = nowIso();
         public List<SaleItem> items = new ArrayList<>();
         public List<SaleReturn> returns = new ArrayList<>();
+        public List<FruitBatch> damagedBatches = new ArrayList<>();
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();

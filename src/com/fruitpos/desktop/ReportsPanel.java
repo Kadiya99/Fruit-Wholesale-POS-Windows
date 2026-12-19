@@ -203,6 +203,15 @@ public final class ReportsPanel extends JPanel {
                             + (sl.discount > 0 ? " Disc:-" + UiTheme.money(sl.discount) : "")
                             + " = Rs. " + UiTheme.money(sl.totalAmount);
                     entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
+                    for (SaleItem it : sl.items) {
+                        String fruit = Models.resolveFruitForLang(it.fruitName, store.settings.language);
+                        String qtyStr = it.pricedByBox ? (it.crates + "Bx") : String.format("%.1fKg", it.weightKg);
+                        entries.add(new HistoryEntry(
+                                "   • " + fruit + " (" + it.batchCode + "): " + qtyStr
+                                        + " × " + String.format("%.0f", it.unitPrice)
+                                        + " = Rs. " + UiTheme.money(it.lineTotal),
+                                null));
+                    }
                 }
                 entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.totalSales) + " (" + d.invoiceCount + " invoices)", null));
                 break;
@@ -332,13 +341,14 @@ public final class ReportsPanel extends JPanel {
     private void printDailySummary() {
         DailyReportSummary d = store.getDailySummary(selectedDate);
         double cashCr = 0.0, chqCr = 0.0;
-        for (Sale sl : store.getSalesForDate(selectedDate)) {
+        List<Sale> daySales = store.getSalesForDate(selectedDate);
+        for (Sale sl : daySales) {
             if (sl.balanceAmount > 0.001) {
                 if (sl.isCheque) chqCr += sl.balanceAmount;
                 else cashCr += sl.balanceAmount;
             }
         }
-        List<String> rows = Arrays.asList(
+        List<String> rows = new ArrayList<>(Arrays.asList(
                 "Total Invoices: " + d.invoiceCount,
                 "Total Sales: Rs. " + UiTheme.money(d.totalSales),
                 "Cash Sales: Rs. " + UiTheme.money(d.cashSales + d.partialCashCollected),
@@ -351,7 +361,23 @@ public final class ReportsPanel extends JPanel {
                 "Other Payments: Rs. " + UiTheme.money(d.laborPaymentsTotal),
                 "Commission: Rs. " + UiTheme.money(d.totalCommission),
                 "Cash in Hand: Rs. " + UiTheme.money(d.totalCashInHand())
-        );
+        ));
+        boolean hasSoldItems = false;
+        for (Sale sl : daySales) {
+            if (!sl.items.isEmpty()) { hasSoldItems = true; break; }
+        }
+        if (hasSoldItems) {
+            rows.add("--------------------------------");
+            rows.add(store.strings().t("විකුණු අයිතම සහ මිල (Sold Items)", "SOLD ITEMS & PRICES"));
+            for (Sale sl : daySales) {
+                for (SaleItem it : sl.items) {
+                    String fruit = Models.resolveFruitForLang(it.fruitName, store.settings.language);
+                    String qtyStr = it.pricedByBox ? (it.crates + "Bx") : String.format("%.1fKg", it.weightKg);
+                    rows.add(fruit + " (" + it.batchCode + ") " + qtyStr + " x "
+                            + String.format("%.0f", it.unitPrice) + " = " + UiTheme.money(it.lineTotal));
+                }
+            }
+        }
         ReceiptPrinter.showPreviewDialog(this, store,
                 ReceiptPrinter.renderReportReceipt("Daily Sales Report", selectedDate.format(DATE_FMT), rows, store.settings),
                 "Daily_Sales_" + selectedDate.format(DATE_FMT));

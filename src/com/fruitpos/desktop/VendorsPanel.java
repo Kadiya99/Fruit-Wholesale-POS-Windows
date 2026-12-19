@@ -383,16 +383,92 @@ public final class VendorsPanel extends JPanel {
             int row = tbl.getSelectedRow();
             if (row >= 0 && row < list.size()) openStockInDialog(null, list.get(row), list.get(row).stockSource);
         });
-        JButton closeBtn = UiTheme.dangerButton("Close Selected Lot");
-        closeBtn.addActionListener(e -> {
+        JButton clearStockBtn = UiTheme.accentButton(s.t("තොගය ඉවත් / නාස්ති කරන්න", "Clear Stock (Damage / Remove)"), UiTheme.ACCENT_AMBER);
+        clearStockBtn.addActionListener(e -> {
             int row = tbl.getSelectedRow();
-            if (row >= 0 && row < list.size()) store.closeBatch(list.get(row).id);
+            if (row >= 0 && row < list.size()) openClearStockDialog(list.get(row));
         });
         footBtns.add(editBtn);
-        footBtns.add(closeBtn);
+        footBtns.add(clearStockBtn);
         foot.add(footBtns, BorderLayout.EAST);
         p.add(foot, BorderLayout.SOUTH);
         return p;
+    }
+
+    private void openClearStockDialog(FruitBatch b) {
+        Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
+        String remLabel = b.isBoxes()
+                ? (b.remainingCrates + " Boxes")
+                : String.format("%.1f Kg", b.remainingWeightKg);
+
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
+                s.t("තොගය ඉවත් / නාස්ති කරන්න", "Clear Stock") + " — " + b.batchCode,
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(460, 290);
+        dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel(new BorderLayout(10, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        JPanel body = new JPanel();
+        body.setOpaque(false);
+        body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
+
+        JLabel itemLbl = new JLabel(Models.resolveFruitForLang(b.fruitName, store.settings.language)
+                + " (" + b.batchCode + ") — Remaining: " + remLabel);
+        itemLbl.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        itemLbl.setForeground(UiTheme.text(dark));
+        itemLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel infoLbl = new JLabel("<html>• <b>Add as Damage</b>: records remaining stock as Damage Stock &amp; prints it on Vendor Settlement Bill.<br>• <b>Remove Stock</b>: clears stock without adding damage.</html>");
+        infoLbl.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        infoLbl.setForeground(UiTheme.muted(dark));
+        infoLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel reasonLbl = new JLabel("Damage Reason / Notes (Optional):");
+        reasonLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        reasonLbl.setForeground(UiTheme.text(dark));
+        reasonLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JTextField reasonF = new JTextField();
+        UiTheme.styleField(reasonF, dark);
+        reasonF.setAlignmentX(Component.LEFT_ALIGNMENT);
+        reasonF.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+
+        body.add(itemLbl);
+        body.add(Box.createVerticalStrut(8));
+        body.add(infoLbl);
+        body.add(Box.createVerticalStrut(12));
+        body.add(reasonLbl);
+        body.add(Box.createVerticalStrut(4));
+        body.add(reasonF);
+        root.add(body, BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        foot.setOpaque(false);
+        JButton cancelBtn = UiTheme.secondaryButton(s.cancel(), dark);
+        cancelBtn.addActionListener(e -> dlg.dispose());
+        JButton removeBtn = UiTheme.dangerButton("Remove Stock");
+        removeBtn.addActionListener(e -> {
+            store.clearOrRemoveBatch(b.id);
+            dlg.dispose();
+            rebuild();
+        });
+        JButton damageBtn = UiTheme.accentButton("Add as Damage", UiTheme.ACCENT_AMBER);
+        damageBtn.addActionListener(e -> {
+            store.markBatchAsDamage(b.id, reasonF.getText().trim());
+            dlg.dispose();
+            JOptionPane.showMessageDialog(this, "Recorded " + remLabel + " as Damage Stock (will appear on Vendor Settlement Bill).");
+            rebuild();
+        });
+        foot.add(cancelBtn);
+        foot.add(removeBtn);
+        foot.add(damageBtn);
+        root.add(foot, BorderLayout.SOUTH);
+
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
     }
 
     private JPanel buildSettlementHistoryTab(boolean dark, Strings s) {

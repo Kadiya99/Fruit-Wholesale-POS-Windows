@@ -56,7 +56,7 @@ public final class Strings {
     public String purchasedHistory() { return t("මිලදී ගත් ඉතිහාසය", "Purchased History"); }
     public String discount() { return t("වට්ටම (Discount)", "Discount"); }
     public String laborFee() { return t("කම්කරු කුලී", "Labor Charge"); }
-    public String transportFee() { return t("ප්‍රවාහන ගාස්තු", "Transport Charge"); }
+    public String transportFee() { return t("වෙනත් ගාස්තු", "Other Charge"); }
     public String fullAccess() { return t("Full Access", "Full Access"); }
     public String freeTier() { return t("Free Tier", "Free Tier"); }
     public String fullAccessRequired() {
