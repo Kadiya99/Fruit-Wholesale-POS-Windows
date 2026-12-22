@@ -32,6 +32,7 @@ public final class DataStore {
     public final List<CreditPayment> creditPayments = new ArrayList<>();
     public final List<OldCreditEntry> oldCreditEntries = new ArrayList<>();
     public final List<LaborPayment> laborPayments = new ArrayList<>();
+    public final List<NonStockBillRecord> nonStockBills = new ArrayList<>();
     public final List<VendorSettlement> settlements = new ArrayList<>();
     public ShopSettings settings = new ShopSettings();
     public LicenseEngine.VerificationResult license =
@@ -224,7 +225,7 @@ public final class DataStore {
 
     public synchronized Map<String, Object> exportFullBackupMap(boolean includeLocalAccount) {
         Map<String, Object> map = new LinkedHashMap<>();
-        map.put("schema_version", 7);
+        map.put("schema_version", 9);
         map.put("exported_at", nowIso());
         map.put("fruit_catalog", mapList(fruits, FruitCatalogItem::toMap));
         map.put("vendors", mapList(vendors, Vendor::toMap));
@@ -241,6 +242,7 @@ public final class DataStore {
         map.put("credit_payments", mapList(creditPayments, CreditPayment::toMap));
         map.put("old_credit_entries", mapList(oldCreditEntries, OldCreditEntry::toMap));
         map.put("labor_payments", mapList(laborPayments, LaborPayment::toMap));
+        map.put("non_stock_bills", mapList(nonStockBills, NonStockBillRecord::toMap));
 
         String ownerPhone = (settings.signedInPhone != null && !settings.signedInPhone.trim().isEmpty())
                 ? settings.signedInPhone.trim()
@@ -308,6 +310,7 @@ public final class DataStore {
         creditPayments.clear();
         oldCreditEntries.clear();
         laborPayments.clear();
+        nonStockBills.clear();
         settlements.clear();
 
         for (Map<String, Object> r : readObjList(decoded.get("fruit_catalog"))) fruits.add(FruitCatalogItem.fromMap(r));
@@ -403,6 +406,10 @@ public final class DataStore {
 
         for (Map<String, Object> r : readObjList(decoded.get("labor_payments"))) {
             laborPayments.add(LaborPayment.fromMap(r));
+        }
+
+        for (Map<String, Object> r : readObjList(decoded.get("non_stock_bills"))) {
+            nonStockBills.add(NonStockBillRecord.fromMap(r));
         }
 
         Object rawSettings = decoded.get("shop_settings");
@@ -541,6 +548,7 @@ public final class DataStore {
         creditPayments.clear();
         oldCreditEntries.clear();
         laborPayments.clear();
+        nonStockBills.clear();
         settlements.clear();
         for (Customer c : customers) {
             c.outstandingBalance = 0.0;
@@ -825,6 +833,14 @@ public final class DataStore {
             String batchCode, int vendorId, String fruitName, String stockUnit,
             String stockSource, double purchaseUnitCost, double purchaseTotalCost,
             String supplierName, double quantity, String notes) {
+        return addBatch(batchCode, vendorId, fruitName, "", stockUnit, stockSource,
+                purchaseUnitCost, purchaseTotalCost, supplierName, quantity, notes);
+    }
+
+    public synchronized FruitBatch addBatch(
+            String batchCode, int vendorId, String fruitName, String quality, String stockUnit,
+            String stockSource, double purchaseUnitCost, double purchaseTotalCost,
+            String supplierName, double quantity, String notes) {
         Vendor v = findVendor(vendorId);
         FruitBatch b = new FruitBatch();
         b.id = nextId(batches, x -> x.id);
@@ -833,6 +849,7 @@ public final class DataStore {
         b.vendorName = v != null ? v.name : "";
         b.vendorArea = v != null ? v.area : "";
         b.fruitName = fruitName.trim();
+        b.quality = quality == null ? "" : quality.trim();
         b.stockUnit = "boxes".equals(stockUnit) ? "boxes" : "kg";
         b.stockSource = "purchased".equals(stockSource) ? "purchased" : "vendor";
         b.purchaseUnitCost = b.isPurchased() ? purchaseUnitCost : 0.0;
@@ -1091,13 +1108,40 @@ public final class DataStore {
         }
     }
 
+    public synchronized boolean vendorHasAnyStock(int vendorId) {
+        for (FruitBatch b : batches) {
+            if (b.vendorId == vendorId) return true;
+        }
+        return false;
+    }
+
+    public synchronized List<Vendor> getVendorsWithStocks() {
+        Set<Integer> ids = new HashSet<>();
+        for (FruitBatch b : batches) ids.add(b.vendorId);
+        List<Vendor> out = new ArrayList<>();
+        for (Vendor v : vendors) {
+            if (ids.contains(v.id)) out.add(v);
+        }
+        return out;
+    }
+
     public synchronized LaborPayment recordLaborPayment(String workerName, double amount, String notes) {
+        return recordLaborPayment(workerName, amount, "cash", "other", null, "", notes);
+    }
+
+    public synchronized LaborPayment recordLaborPayment(
+            String workerName, double amount, String paymentMethod, String category,
+            Integer vendorId, String vendorName, String notes) {
         if (!isFullAccess()) throw new IllegalStateException("Other Payments requires Full Access.");
         LaborPayment lp = new LaborPayment();
         lp.id = nextId(laborPayments, x -> x.id);
         lp.voucherNo = "#LB-" + (1000 + lp.id);
         lp.workerName = workerName.trim();
         lp.amount = round2(amount);
+        lp.paymentMethod = "bank".equals(paymentMethod) ? "bank" : "cash";
+        lp.category = (category == null || category.trim().isEmpty()) ? "other" : category.trim();
+        lp.vendorId = vendorId;
+        lp.vendorName = vendorName == null ? "" : vendorName.trim();
         lp.notes = notes == null ? "" : notes.trim();
         lp.paidAt = nowIso();
         laborPayments.add(0, lp);
@@ -1105,6 +1149,65 @@ public final class DataStore {
         notifyChanged();
         scheduleCrossDevicePushIfEnabled();
         return lp;
+    }
+
+    public synchronized List<LaborPayment> getUnsettledVendorLaborCharges(int vendorId) {
+        List<LaborPayment> out = new ArrayList<>();
+        for (LaborPayment lp : laborPayments) {
+            if (lp.vendorId != null && lp.vendorId == vendorId
+                    && "vendor_labor".equals(lp.category)
+                    && lp.settlementId == null) {
+                out.add(lp);
+            }
+        }
+        return out;
+    }
+
+    public synchronized NonStockBillRecord saveNonStockBill(
+            String customerName, String notes, List<ReceiptPrinter.NonStockBillItem> items) {
+        List<Map<String, Object>> encoded = new ArrayList<>();
+        double total = 0.0;
+        int boxes = 0;
+        for (ReceiptPrinter.NonStockBillItem it : items) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("item_name", it.itemName);
+            m.put("quantity", it.quantity);
+            m.put("unit_price", it.unitPrice);
+            m.put("boxes", it.boxCount);
+            encoded.add(m);
+            total += it.lineTotal();
+            boxes += it.boxCount;
+        }
+        NonStockBillRecord rec = new NonStockBillRecord();
+        rec.id = nextId(nonStockBills, x -> x.id);
+        rec.customerName = customerName == null ? "" : customerName.trim();
+        rec.notes = notes == null ? "" : notes.trim();
+        rec.itemsJson = MiniJson.stringify(encoded, false);
+        rec.totalAmount = round2(total);
+        rec.totalBoxes = boxes;
+        rec.createdAt = nowIso();
+        nonStockBills.add(0, rec);
+        save();
+        notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
+        return rec;
+    }
+
+    public synchronized List<NonStockBillRecord> getNonStockBills(LocalDate filterDate) {
+        List<NonStockBillRecord> out = new ArrayList<>();
+        for (NonStockBillRecord r : nonStockBills) {
+            if (filterDate == null || parseIso(r.createdAt).toLocalDate().equals(filterDate)) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    public synchronized void deleteNonStockBill(int id) {
+        nonStockBills.removeIf(r -> r.id == id);
+        save();
+        notifyChanged();
+        scheduleCrossDevicePushIfEnabled();
     }
 
     // -------------------- SALES & RETURNS --------------------
@@ -1498,7 +1601,14 @@ public final class DataStore {
     public synchronized VendorSettlement settleVendor(
             Vendor vendor, double laborCharge, double transportCharge, String notes,
             List<SaleItem> editedItems, Set<Integer> onlyItemIds) {
+        return settleVendor(vendor, laborCharge, transportCharge, "cash", notes, editedItems, onlyItemIds);
+    }
+
+    public synchronized VendorSettlement settleVendor(
+            Vendor vendor, double laborCharge, double transportCharge, String paymentMethod, String notes,
+            List<SaleItem> editedItems, Set<Integer> onlyItemIds) {
         if (!isFullAccess()) throw new IllegalStateException("Vendor Settlement requires Full Access.");
+        String method = "bank".equals(paymentMethod) ? "bank" : "cash";
         List<SaleItem> allRawItems = getRawUnsettledSaleItemsForVendor(vendor.id);
         List<SaleReturn> allRawReturns = getRawUnsettledReturnsForVendor(vendor.id);
         boolean isSplit = onlyItemIds != null && !onlyItemIds.isEmpty();
@@ -1554,6 +1664,7 @@ public final class DataStore {
         st.laborCharge = Math.max(0, round2(laborCharge));
         st.transportCharge = Math.max(0, round2(transportCharge));
         st.netPayable = Math.max(0, round2(share - st.laborCharge - st.transportCharge));
+        st.paymentMethod = method;
         st.notes = notes == null ? "" : notes.trim();
         st.settledAt = nowIso();
         st.items.addAll(activeItems);
@@ -1561,6 +1672,32 @@ public final class DataStore {
 
         for (SaleItem it : rawItems) it.settlementId = st.id;
         for (SaleReturn r : rawReturns) r.settlementId = st.id;
+
+        // Mark unsettled Vendors Labor Charges as settled with this settlement
+        for (LaborPayment lp : laborPayments) {
+            if (lp.vendorId != null && lp.vendorId == vendor.id
+                    && "vendor_labor".equals(lp.category)
+                    && lp.settlementId == null) {
+                lp.settlementId = st.id;
+            }
+        }
+
+        // If settled in CASH, deduct from Cash in Hand & record in Other Payments
+        if ("cash".equals(method) && st.netPayable > 0.001) {
+            LaborPayment cashOut = new LaborPayment();
+            cashOut.id = nextId(laborPayments, x -> x.id);
+            cashOut.voucherNo = "#LB-" + (1000 + cashOut.id);
+            cashOut.workerName = "Vendor Settlement: " + vendor.name + " (" + st.settlementNo + ")";
+            cashOut.amount = st.netPayable;
+            cashOut.paymentMethod = "cash";
+            cashOut.category = "vendor_settlement";
+            cashOut.vendorId = vendor.id;
+            cashOut.vendorName = vendor.name;
+            cashOut.settlementId = st.id;
+            cashOut.notes = st.notes;
+            cashOut.paidAt = nowIso();
+            laborPayments.add(0, cashOut);
+        }
 
         Set<Integer> settledBatchIds = new HashSet<>();
         for (SaleItem it : activeItems) settledBatchIds.add(it.batchId);
@@ -1623,7 +1760,9 @@ public final class DataStore {
             if ("cash".equals(r.refundMode)) d.cashRefunds += r.returnAmount;
         }
         for (LaborPayment lp : getLaborPaymentsForDate(date)) {
-            d.laborPaymentsTotal += lp.amount;
+            if (lp.isCash()) {
+                d.laborPaymentsTotal += lp.amount;
+            }
         }
         d.totalSales = Math.max(0, round2(grossSales - d.totalReturns));
         d.totalCommission = Math.max(0, round2(grossComm - commRev));

@@ -80,17 +80,14 @@ public final class PosBillingPanel extends JPanel {
         });
         topLeft.add(modeToggleBtn);
 
-        JButton nonStockBtn = UiTheme.secondaryButton("+ " + s.t("තොග රහිත බිල", "Non-Stock Bill"), dark);
-        nonStockBtn.addActionListener(e -> new NonStockBillDialog(SwingUtilities.getWindowAncestor(this), store).setVisible(true));
-        topLeft.add(nonStockBtn);
         if (store.isFullAccess()) {
             JButton laborBtn = UiTheme.accentButton("+ " + s.laborPayment(), UiTheme.ACCENT_INDIGO);
             laborBtn.addActionListener(e -> openLaborPaymentDialog());
-            JButton settleBtn = UiTheme.accentButton(s.settleCredit(), UiTheme.ACCENT_TEAL);
-            settleBtn.addActionListener(e -> openSettleCreditDialog());
             topLeft.add(laborBtn);
-            topLeft.add(settleBtn);
         }
+        JButton nonStockBtn = UiTheme.accentButton("+ " + s.t("තොග-රහිත බිල්පත්", "Non-Stock Bills"), UiTheme.ACCENT_TEAL);
+        nonStockBtn.addActionListener(e -> new NonStockBillDialog(SwingUtilities.getWindowAncestor(this), store).setVisible(true));
+        topLeft.add(nonStockBtn);
         topBar.add(topLeft, BorderLayout.WEST);
         add(topBar, BorderLayout.NORTH);
 
@@ -1274,8 +1271,10 @@ public final class PosBillingPanel extends JPanel {
     public void openLaborPaymentDialog() {
         Strings s = store.strings();
         boolean dark = store.settings.darkMode;
+        List<Vendor> stockVendors = store.getVendorsWithStocks();
+
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), s.laborPayment(), Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(460, 340);
+        dlg.setSize(520, 440);
         dlg.setLocationRelativeTo(this);
         JPanel root = new JPanel(new BorderLayout(8, 10));
         root.setBackground(UiTheme.bg(dark));
@@ -1295,14 +1294,87 @@ public final class PosBillingPanel extends JPanel {
         top.add(histBtn, BorderLayout.EAST);
         root.add(top, BorderLayout.NORTH);
 
-        JPanel form = new JPanel(new GridLayout(6, 1, 4, 6));
-        form.setOpaque(false);
+        JRadioButton vLaborRb = new JRadioButton(
+                s.t("වෙන්ඩර් කම්කරු ගාස්තු (Vendors Labor Charge)", "Vendors Labor Charge (Auto-added to Settlement)"),
+                !stockVendors.isEmpty());
+        JRadioButton otherRb = new JRadioButton(s.t("වෙනත් (Others)", "Others"), stockVendors.isEmpty());
+        vLaborRb.setOpaque(false); otherRb.setOpaque(false);
+        vLaborRb.setForeground(UiTheme.text(dark)); otherRb.setForeground(UiTheme.text(dark));
+        vLaborRb.setFont(UiTheme.uiFont(Font.BOLD, 12)); otherRb.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        ButtonGroup catBg = new ButtonGroup();
+        catBg.add(vLaborRb); catBg.add(otherRb);
+
+        JRadioButton cashRb = new JRadioButton(s.cash(), true);
+        JRadioButton bankRb = new JRadioButton(s.bank(), false);
+        cashRb.setOpaque(false); bankRb.setOpaque(false);
+        cashRb.setForeground(UiTheme.text(dark)); bankRb.setForeground(UiTheme.text(dark));
+        ButtonGroup methodBg = new ButtonGroup();
+        methodBg.add(cashRb); methodBg.add(bankRb);
+
+        JComboBox<String> vendorCb = new JComboBox<>();
+        UiTheme.styleCombo(vendorCb, dark);
+        for (Vendor v : stockVendors) vendorCb.addItem(v.displayNameWithArea());
+        JLabel vendorLbl = lbl(s.t("වෙන්ඩර් තෝරන්න (තොග ඇති අය):", "Select Vendor (Only Vendors With Stocks):"), dark);
+        JLabel noStockVendLbl = new JLabel(s.t("තොග ඇති වෙන්ඩර්වරුන් නොමැත.", "No vendors with stocks found."));
+        noStockVendLbl.setForeground(UiTheme.ACCENT_AMBER);
+
+        JLabel workerLbl = lbl("Description / Payee", dark);
         JTextField workerF = new JTextField(); UiTheme.styleField(workerF, dark);
         JTextField amtF = new JTextField(); UiTheme.styleField(amtF, dark);
         JTextField notesF = new JTextField(); UiTheme.styleField(notesF, dark);
-        form.add(lbl("Description / Payee", dark)); form.add(workerF);
-        form.add(lbl("Amount (Rs.)", dark)); form.add(amtF);
-        form.add(lbl("Notes", dark)); form.add(notesF);
+
+        JPanel catRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        catRow.setOpaque(false);
+        catRow.add(vLaborRb); catRow.add(otherRb);
+
+        JPanel methodRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        methodRow.setOpaque(false);
+        methodRow.add(lbl("Payment Method:", dark));
+        methodRow.add(cashRb); methodRow.add(bankRb);
+
+        JPanel form = new JPanel();
+        form.setOpaque(false);
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        catRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        vendorLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        vendorCb.setAlignmentX(Component.LEFT_ALIGNMENT);
+        noStockVendLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        workerLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        workerF.setAlignmentX(Component.LEFT_ALIGNMENT);
+        methodRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        amtF.setAlignmentX(Component.LEFT_ALIGNMENT);
+        notesF.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        form.add(catRow);
+        form.add(Box.createVerticalStrut(6));
+        form.add(vendorLbl);
+        form.add(vendorCb);
+        form.add(noStockVendLbl);
+        form.add(workerLbl);
+        form.add(workerF);
+        form.add(Box.createVerticalStrut(8));
+        form.add(methodRow);
+        form.add(Box.createVerticalStrut(6));
+        JLabel aLbl = lbl("Amount (Rs.)", dark); aLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel nLbl = lbl("Notes", dark); nLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        form.add(aLbl); form.add(amtF);
+        form.add(Box.createVerticalStrut(6));
+        form.add(nLbl); form.add(notesF);
+
+        Runnable syncCategory = () -> {
+            boolean isVL = vLaborRb.isSelected();
+            vendorLbl.setVisible(isVL);
+            vendorCb.setVisible(isVL && !stockVendors.isEmpty());
+            noStockVendLbl.setVisible(isVL && stockVendors.isEmpty());
+            workerLbl.setVisible(!isVL);
+            workerF.setVisible(!isVL);
+            form.revalidate();
+            form.repaint();
+        };
+        vLaborRb.addActionListener(e -> syncCategory.run());
+        otherRb.addActionListener(e -> syncCategory.run());
+        syncCategory.run();
+
         JPanel card = UiTheme.cardPanel(dark);
         card.setLayout(new BorderLayout());
         card.add(form, BorderLayout.CENTER);
@@ -1315,8 +1387,20 @@ public final class PosBillingPanel extends JPanel {
         JButton save = UiTheme.primaryButton(s.save());
         save.addActionListener(e -> {
             double amt = parseDouble(amtF.getText());
-            if (workerF.getText().trim().isEmpty() || amt <= 0) return;
-            LaborPayment lp = store.recordLaborPayment(workerF.getText().trim(), amt, notesF.getText().trim());
+            if (amt <= 0) return;
+            String payMethod = bankRb.isSelected() ? "bank" : "cash";
+            LaborPayment lp;
+            if (vLaborRb.isSelected()) {
+                int vIdx = vendorCb.getSelectedIndex();
+                if (vIdx < 0 || vIdx >= stockVendors.size()) return;
+                Vendor v = stockVendors.get(vIdx);
+                lp = store.recordLaborPayment(
+                        "Vendor Labor: " + v.name, amt, payMethod, "vendor_labor", v.id, v.name, notesF.getText().trim());
+            } else {
+                if (workerF.getText().trim().isEmpty()) return;
+                lp = store.recordLaborPayment(
+                        workerF.getText().trim(), amt, payMethod, "other", null, "", notesF.getText().trim());
+            }
             dlg.dispose();
             JOptionPane.showMessageDialog(this,
                     s.t("ගෙවීම සුරකින ලදී (" + lp.voucherNo + "). මුද්‍රණය කිරීමට ඉතිහාසය (History) විවෘත කරන්න.",
@@ -1366,7 +1450,13 @@ public final class PosBillingPanel extends JPanel {
                 }
                 shown.add(lp);
                 sum += lp.amount;
-                tm.addRow(new Object[]{lp.voucherNo, lp.workerName, DT_FMT.format(Models.parseIso(lp.paidAt)), UiTheme.money(lp.amount), lp.notes});
+                tm.addRow(new Object[]{
+                    lp.voucherNo + " [" + (lp.isBank() ? "BANK" : "CASH") + "]",
+                    lp.workerName,
+                    DT_FMT.format(Models.parseIso(lp.paidAt)),
+                    UiTheme.money(lp.amount),
+                    lp.notes
+                });
             }
             summaryLbl.setText(shown.size() + " " + s.t("ගෙවීම්", "payments") + "  •  Rs. " + UiTheme.money(sum));
         };

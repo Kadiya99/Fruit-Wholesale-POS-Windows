@@ -21,26 +21,26 @@ java -cp "build\classes" com.fruitpos.desktop.PosDesktopTest
 if errorlevel 1 exit /b 1
 
 echo Packaging executable JAR...
-jar cfe "dist\FruitWholesalePOS-v1.2.3.jar" com.fruitpos.desktop.MainFrame -C "build\classes" .
+jar cfe "dist\FruitWholesalePOS-v1.2.4.jar" com.fruitpos.desktop.MainFrame -C "build\classes" .
 if errorlevel 1 exit /b 1
 
 > "dist\Run-POS.bat" echo @echo off
->> "dist\Run-POS.bat" echo start "" javaw -Dfile.encoding=UTF-8 -jar "%%~dp0FruitWholesalePOS-v1.2.3.jar"
+>> "dist\Run-POS.bat" echo start "" javaw -Dfile.encoding=UTF-8 -jar "%%~dp0FruitWholesalePOS-v1.2.4.jar"
 
 where jpackage >nul 2>nul
 if not errorlevel 1 (
   echo Packaging native Windows .exe application via jpackage...
   if exist "build\jpackage-in" rmdir /s /q "build\jpackage-in"
   mkdir "build\jpackage-in"
-  copy /Y "dist\FruitWholesalePOS-v1.2.3.jar" "build\jpackage-in\" >nul
+  copy /Y "dist\FruitWholesalePOS-v1.2.4.jar" "build\jpackage-in\" >nul
   if exist "dist\FruitWholesalePOS" rmdir /s /q "dist\FruitWholesalePOS"
   jpackage --type app-image ^
     --name "FruitWholesalePOS" ^
-    --app-version "1.2.3" ^
+    --app-version "1.2.4" ^
     --vendor "Fruit Wholesale POS" ^
-    --description "Fruit Wholesale POS Desktop System v1.2.3" ^
+    --description "Fruit Wholesale POS Desktop System v1.2.4" ^
     --input "build\jpackage-in" ^
-    --main-jar "FruitWholesalePOS-v1.2.3.jar" ^
+    --main-jar "FruitWholesalePOS-v1.2.4.jar" ^
     --main-class "com.fruitpos.desktop.MainFrame" ^
     --icon "assets\app_logo.ico" ^
     --java-options "-Dfile.encoding=UTF-8" ^
@@ -54,6 +54,6 @@ if not errorlevel 1 (
 
 echo.
 echo Build succeeded!
-echo JAR: %cd%\dist\FruitWholesalePOS-v1.2.3.jar
+echo JAR: %cd%\dist\FruitWholesalePOS-v1.2.4.jar
 echo EXE: %cd%\dist\FruitWholesalePOS\FruitWholesalePOS.exe
 echo BAT: %cd%\dist\Run-POS.bat

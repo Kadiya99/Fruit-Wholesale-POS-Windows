@@ -4,6 +4,28 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.2.4] — 2026-12-22
+
+### ✨ New Features & Improvements
+- **POS Billing — Replace "Settle Credit" with "Non-Stock Bills" + Non-Stock Bills History**:
+  - Replaced **Settle Credit** in POS Billing with **Non-Stock Bills**.
+  - Added **Non-Stock Bills History** (stored separately from sales/stock/invoices) with **Select Date** filtering, **Preview / Reprint**, and **Remove from History**.
+- **Stock In — Fruit Type Tiles & Quality Selection**:
+  - Upgraded **Stock In** to show interactive **Fruit Type Tiles** (with search & `+ Add Fruit Type`) and a **Quality Selection** row (`Standard`, `Grade A`, `Grade B`, `Grade C`, `Ripe`, `Raw`) underneath; quality tags show on Stocks rows.
+- **Vendors — Vendor "Other Charges"**:
+  - Whenever a selected vendor has stock, an **Other Charges** button (with Note & **Cash / Bank** selection) appears: **Cash** deducts from **Cash in Hand** and adds to **Other Payments**; **Bank** logs as a Bank Other Payment.
+- **Other Payments — `Vendors Labor Charge` vs `Others`**:
+  - Added **`Vendors Labor Charge`** (lists only vendors who have stocks and auto-loads into their next **Vendor Settlement**) vs **`Others`** in **Other Payments**, with **Cash / Bank** support.
+- **Vendor Settlement — `Cash` or `Bank` Settlement Option**:
+  - Added **Cash** vs **Bank** payment option in **Vendor Settlement**: **Cash** automatically deducts from **Cash in Hand** and records in **Other Payments**; **Bank** settles without touching Cash in Hand.
+- **Reports → Today's Sales Brief History — Red/Blue Credit & Partial Status**:
+  - Invoices for **Credit** and **Partial** customers display in **Red** when unpaid today and in **Blue** when paid.
+
+### 🔐 Security & Documentation
+- Updated `SECURITY.md`, `README.md`, `build.bat`, and GitHub Actions workflow to `v1.2.4`.
+
+---
+
 ## [v1.2.3] — 2026-12-19
 
 ### ✨ New Features & Improvements

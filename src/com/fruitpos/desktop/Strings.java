@@ -57,6 +57,8 @@ public final class Strings {
     public String discount() { return t("වට්ටම (Discount)", "Discount"); }
     public String laborFee() { return t("කම්කරු කුලී", "Labor Charge"); }
     public String transportFee() { return t("වෙනත් ගාස්තු", "Other Charge"); }
+    public String cash() { return t("මුදල් (Cash)", "Cash"); }
+    public String bank() { return t("බැංකු (Bank)", "Bank"); }
     public String fullAccess() { return t("Full Access", "Full Access"); }
     public String freeTier() { return t("Free Tier", "Free Tier"); }
     public String fullAccessRequired() {

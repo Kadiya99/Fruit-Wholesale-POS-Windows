@@ -11,7 +11,7 @@ import java.util.*;
 public final class Models {
     private Models() {}
 
-    public static final String APP_VERSION = "1.2.3";
+    public static final String APP_VERSION = "1.2.4";
 
     public static String nowIso() {
         return LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -125,6 +125,7 @@ public final class Models {
         public String vendorName = "";
         public String vendorArea = "";
         public String fruitName = "";
+        public String quality = "";
         public String stockUnit = "kg"; // kg | boxes
         public String stockSource = "vendor"; // vendor | purchased
         public double purchaseUnitCost;
@@ -165,6 +166,7 @@ public final class Models {
             m.put("batch_code", batchCode);
             m.put("vendor_id", vendorId);
             m.put("fruit_name", fruitName);
+            m.put("quality", quality);
             m.put("stock_unit", stockUnit);
             m.put("stock_source", stockSource);
             m.put("purchase_unit_cost", purchaseUnitCost);
@@ -192,6 +194,7 @@ public final class Models {
             b.vendorName = MiniJson.str(m, "vendor_name", "");
             b.vendorArea = MiniJson.str(m, "vendor_area", "");
             b.fruitName = MiniJson.str(m, "fruit_name", "");
+            b.quality = MiniJson.str(m, "quality", "");
             b.stockUnit = MiniJson.str(m, "stock_unit", "kg");
             b.stockSource = MiniJson.str(m, "stock_source", "vendor");
             b.purchaseUnitCost = MiniJson.numDouble(m, "purchase_unit_cost", 0.0);
@@ -565,8 +568,16 @@ public final class Models {
         public String voucherNo = "";
         public String workerName = "";
         public double amount;
+        public String paymentMethod = "cash"; // cash | bank
+        public String category = "other"; // other | vendor_labor | vendor_other_charge | vendor_settlement
+        public Integer vendorId;
+        public String vendorName = "";
+        public Integer settlementId;
         public String notes = "";
         public String paidAt = nowIso();
+
+        public boolean isBank() { return "bank".equals(paymentMethod); }
+        public boolean isCash() { return !"bank".equals(paymentMethod); }
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -574,6 +585,11 @@ public final class Models {
             m.put("voucher_no", voucherNo);
             m.put("worker_name", workerName);
             m.put("amount", amount);
+            m.put("payment_method", paymentMethod);
+            m.put("category", category);
+            m.put("vendor_id", vendorId);
+            m.put("vendor_name", vendorName);
+            m.put("settlement_id", settlementId);
             m.put("notes", notes);
             m.put("paid_at", paidAt);
             return m;
@@ -585,11 +601,54 @@ public final class Models {
             p.voucherNo = MiniJson.str(m, "voucher_no", "");
             p.workerName = MiniJson.str(m, "worker_name", "");
             p.amount = MiniJson.numDouble(m, "amount", 0.0);
+            p.paymentMethod = MiniJson.str(m, "payment_method", "cash");
+            p.category = MiniJson.str(m, "category", "other");
+            p.vendorId = MiniJson.numIntNullable(m, "vendor_id");
+            p.vendorName = MiniJson.str(m, "vendor_name", "");
+            p.settlementId = MiniJson.numIntNullable(m, "settlement_id");
             p.notes = MiniJson.str(m, "notes", "");
             p.paidAt = MiniJson.str(m, "paid_at", nowIso());
             return p;
         }
     }
+
+    public static final class NonStockBillRecord {
+        public int id;
+        public String customerName = "";
+        public String notes = "";
+        public String itemsJson = "[]";
+        public double totalAmount;
+        public int totalBoxes;
+        public String createdAt = nowIso();
+
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", id);
+            m.put("customer_name", customerName);
+            m.put("notes", notes);
+            m.put("items_json", itemsJson);
+            m.put("total_amount", totalAmount);
+            m.put("total_boxes", totalBoxes);
+            m.put("created_at", createdAt);
+            return m;
+        }
+
+        public static NonStockBillRecord fromMap(Map<String, Object> m) {
+            NonStockBillRecord r = new NonStockBillRecord();
+            r.id = MiniJson.numInt(m, "id", 0);
+            r.customerName = MiniJson.str(m, "customer_name", "");
+            r.notes = MiniJson.str(m, "notes", "");
+            r.itemsJson = MiniJson.str(m, "items_json", "[]");
+            r.totalAmount = MiniJson.numDouble(m, "total_amount", 0.0);
+            r.totalBoxes = MiniJson.numInt(m, "total_boxes", 0);
+            r.createdAt = MiniJson.str(m, "created_at", nowIso());
+            return r;
+        }
+    }
+
+    public static final List<String> QUALITY_OPTIONS = Arrays.asList(
+            "", "Grade A", "Grade B", "Grade C", "Ripe", "Raw"
+    );
 
     public static final class VendorSettlement {
         public int id;
@@ -603,6 +662,7 @@ public final class Models {
         public double laborCharge;
         public double transportCharge;
         public double netPayable;
+        public String paymentMethod = "cash"; // cash | bank
         public String notes = "";
         public String settledAt = nowIso();
         public List<SaleItem> items = new ArrayList<>();
@@ -620,6 +680,7 @@ public final class Models {
             m.put("labor_charge", laborCharge);
             m.put("transport_charge", transportCharge);
             m.put("net_payable", netPayable);
+            m.put("payment_method", paymentMethod);
             m.put("notes", notes);
             m.put("settled_at", settledAt);
             return m;
@@ -638,6 +699,7 @@ public final class Models {
             s.laborCharge = MiniJson.numDouble(m, "labor_charge", 0.0);
             s.transportCharge = MiniJson.numDouble(m, "transport_charge", 0.0);
             s.netPayable = MiniJson.numDouble(m, "net_payable", 0.0);
+            s.paymentMethod = MiniJson.str(m, "payment_method", "cash");
             s.notes = MiniJson.str(m, "notes", "");
             s.settledAt = MiniJson.str(m, "settled_at", nowIso());
             return s;

@@ -172,9 +172,14 @@ public final class ReportsPanel extends JPanel {
     private static final class HistoryEntry {
         final String text;
         final java.util.function.Consumer<Component> onPrint;
+        final Color textColor;
         HistoryEntry(String text, java.util.function.Consumer<Component> onPrint) {
+            this(text, onPrint, null);
+        }
+        HistoryEntry(String text, java.util.function.Consumer<Component> onPrint, Color textColor) {
             this.text = text;
             this.onPrint = onPrint;
+            this.textColor = textColor;
         }
         @Override public String toString() { return text; }
     }
@@ -196,13 +201,27 @@ public final class ReportsPanel extends JPanel {
         Strings s = store.strings();
         switch (rowIdx) {
             case 0:
-            case 1:
+            case 1: {
+                boolean dark = store.settings.darkMode;
+                Set<Integer> paidTodayCustIds = new HashSet<>();
+                for (CreditPayment cp : store.getCreditPaymentsForDate(selectedDate)) {
+                    paidTodayCustIds.add(cp.customerId);
+                }
+                Color redColor = dark ? new Color(0xF8, 0x71, 0x71) : new Color(0xDC, 0x26, 0x26);
+                Color blueColor = dark ? new Color(0x60, 0xA5, 0xFA) : new Color(0x1D, 0x4E, 0xD8);
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
+                    boolean isCrOrPart = "credit".equals(sl.paymentMode) || "partial".equals(sl.paymentMode);
+                    boolean paidToday = sl.remainingBalance() <= 0.001
+                            || (sl.customerId != null && paidTodayCustIds.contains(sl.customerId));
+                    Color rowColor = isCrOrPart ? (paidToday ? blueColor : redColor) : null;
+                    String statusTag = isCrOrPart
+                            ? (paidToday ? " [PAID]" : " [UNPAID: Rs." + UiTheme.money(sl.remainingBalance()) + "]")
+                            : "";
                     String line = sl.invoiceNo + " [" + TIME_FMT.format(Models.parseIso(sl.createdAt)) + "] "
-                            + sl.customerName + " (" + sl.paymentMode.toUpperCase() + ")"
+                            + sl.customerName + " (" + sl.paymentMode.toUpperCase() + ")" + statusTag
                             + (sl.discount > 0 ? " Disc:-" + UiTheme.money(sl.discount) : "")
                             + " = Rs. " + UiTheme.money(sl.totalAmount);
-                    entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl)));
+                    entries.add(new HistoryEntry(line, p -> openSalePrintOutput(p, sl), rowColor));
                     for (SaleItem it : sl.items) {
                         String fruit = Models.resolveFruitForLang(it.fruitName, store.settings.language);
                         String qtyStr = it.pricedByBox ? (it.crates + "Bx") : String.format("%.1fKg", it.weightKg);
@@ -215,6 +234,7 @@ public final class ReportsPanel extends JPanel {
                 }
                 entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.totalSales) + " (" + d.invoiceCount + " invoices)", null));
                 break;
+            }
             case 2:
                 for (Sale sl : store.getSalesForDate(selectedDate)) {
                     if ("cash".equals(sl.paymentMode) || ("partial".equals(sl.paymentMode) && sl.paidAmount > 0)) {
@@ -320,12 +340,13 @@ public final class ReportsPanel extends JPanel {
                 break;
             case 9:
                 for (LaborPayment lp : store.getLaborPaymentsForDate(selectedDate)) {
-                    String line = lp.voucherNo + " [" + TIME_FMT.format(Models.parseIso(lp.paidAt)) + "] "
+                    String line = lp.voucherNo + " [" + (lp.isBank() ? "BANK" : "CASH") + "] ["
+                            + TIME_FMT.format(Models.parseIso(lp.paidAt)) + "] "
                             + lp.workerName + ": Rs. " + UiTheme.money(lp.amount);
                     entries.add(new HistoryEntry(line, p -> ReceiptPrinter.showPreviewDialog(p, store,
                             ReceiptPrinter.renderLaborReceipt(lp, store.settings, s), lp.voucherNo)));
                 }
-                entries.add(new HistoryEntry("Total: Rs. " + UiTheme.money(d.laborPaymentsTotal), null));
+                entries.add(new HistoryEntry("Cash Other Payments Total: Rs. " + UiTheme.money(d.laborPaymentsTotal), null));
                 break;
             default:
                 entries.add(new HistoryEntry("Cash Sales: + Rs. " + UiTheme.money(d.cashSales), null));
@@ -750,7 +771,9 @@ public final class ReportsPanel extends JPanel {
                 l.setForeground(Color.WHITE);
             } else {
                 l.setBackground(UiTheme.card(dark));
-                l.setForeground(val.onPrint != null ? UiTheme.text(dark) : UiTheme.muted(dark));
+                l.setForeground(val.textColor != null
+                        ? val.textColor
+                        : (val.onPrint != null ? UiTheme.text(dark) : UiTheme.muted(dark)));
             }
             return l;
         });

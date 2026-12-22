@@ -378,6 +378,10 @@ public final class ReceiptPrinter {
         lines.add(Line.text(s.t("වෙන්ඩර් ගිණුම් පියවීමේ වාර්තාව", "VENDOR SETTLEMENT RECEIPT"), wide ? 21 : 16, true, true));
         lines.add(Line.kv("Settlement", st.settlementNo, bodySize, true));
         lines.add(Line.kv(
+                s.t("ගෙවීම් ක්‍රමය", "Payment Mode"),
+                "bank".equals(st.paymentMethod) ? s.bank() : s.cash(),
+                bodySize, false));
+        lines.add(Line.kv(
                 s.t("දිනය", "Date") + ": " + DATE_FMT.format(Models.parseIso(st.settledAt)),
                 s.t("වේලාව", "Time") + ": " + TIME_FMT.format(Models.parseIso(st.settledAt)),
                 bodySize, false));

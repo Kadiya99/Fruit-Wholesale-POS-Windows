@@ -22,7 +22,8 @@ public final class PosDesktopTest {
         testSecurityHardening();
         testV122Features();
         testV123Features();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (9/9)!");
+        testV124Features();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (10/10)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -568,8 +569,7 @@ public final class PosDesktopTest {
     }
 
     private static void testV123Features() throws Exception {
-        // 1. Version check & Other Charge rename
-        assertTrue("1.2.3".equals(Models.APP_VERSION), "Expected APP_VERSION 1.2.3, got " + Models.APP_VERSION);
+        // 1. Version progression & Other Charge rename
         assertTrue(AppUpdateService.compareVersions("1.2.3", "1.2.2") > 0, "1.2.3 must be newer than 1.2.2");
         assertTrue("Other Charge".equals(new Strings("en").transportFee()), "transportFee must be renamed to Other Charge");
         assertTrue("වෙනත් ගාස්තු".equals(new Strings("si").transportFee()), "Sinhala transportFee must be වෙනත් ගාස්තු");
@@ -612,6 +612,81 @@ public final class PosDesktopTest {
 
         BufferedImage vsImg = ReceiptPrinter.renderSettlementReceipt(vs, store.settings, store.strings());
         assertTrue(vsImg.getWidth() == 576 && vsImg.getHeight() > 200, "Settlement receipt with damage stock must render");
+    }
+
+    private static void testV124Features() throws Exception {
+        assertTrue("1.2.4".equals(Models.APP_VERSION), "Expected APP_VERSION 1.2.4, got " + Models.APP_VERSION);
+        assertTrue(AppUpdateService.compareVersions("1.2.4", "1.2.3") > 0, "1.2.4 must be newer than 1.2.3");
+
+        Path tmp = Files.createTempDirectory("fruit_pos_v124_test_");
+        DataStore store = new DataStore(tmp);
+        String proKey = LicenseEngine.generateAutoTrialKey(store.deviceId, LocalDate.now());
+        store.completePhoneSignIn("0750750651", proKey);
+
+        // 1. Non-Stock Bills history (save, date filter, remove; does NOT affect sales)
+        int salesBefore = store.sales.size();
+        NonStockBillRecord rec = store.saveNonStockBill("Kamal", "Quick",
+                Collections.singletonList(new ReceiptPrinter.NonStockBillItem("Mango", 4, 250, 1)));
+        assertTrue(store.sales.size() == salesBefore, "Non-Stock Bill must not affect sales");
+        assertTrue(store.getNonStockBills(LocalDate.now()).size() == 1, "Non-Stock Bill must appear for today");
+        assertTrue(store.getNonStockBills(LocalDate.now().minusDays(1)).isEmpty(), "Date filter must exclude other days");
+        store.deleteNonStockBill(rec.id);
+        assertTrue(store.getNonStockBills(null).isEmpty(), "Remove from History must delete record");
+
+        // 2. Fruit quality + vendorsWithStocks filter
+        Vendor vWithStock = store.addVendor("WithStock", "0771110001", "Dambulla");
+        Vendor vNoStock = store.addVendor("NoStock", "0771110002", "Kandy");
+        FruitBatch b = store.addBatch(store.generateNextBatchCode(false, vWithStock.name),
+                vWithStock.id, "අඹ / Mango", "Grade A", "kg", "vendor", 0, 0, "", 50, "");
+        assertTrue("Grade A".equals(b.quality), "Fruit quality must persist");
+        assertTrue(store.vendorHasAnyStock(vWithStock.id) && !store.vendorHasAnyStock(vNoStock.id),
+                "vendorHasAnyStock mismatch");
+        assertTrue(store.getVendorsWithStocks().size() == 1 && store.getVendorsWithStocks().get(0).id == vWithStock.id,
+                "getVendorsWithStocks must list only vendors who had stocks");
+
+        // 3. Cash sale Rs. 10,000 -> Vendor Other Charge (Cash Rs. 500 vs Bank Rs. 800) + Vendors Labor Charge (Cash Rs. 400)
+        SaleItem si = new SaleItem();
+        si.batchId = b.id; si.batchCode = b.batchCode; si.vendorId = vWithStock.id; si.vendorName = vWithStock.name;
+        si.fruitName = b.fruitName; si.weightKg = 20; si.unitPrice = 500; si.lineTotal = 10000;
+        si.commissionAmount = 1000; si.vendorAmount = 9000;
+        store.completeSale(null, "Walk-in", "cash", Collections.singletonList(si), 10000, 0, 0, 0, "");
+
+        store.recordLaborPayment("WithStock — Ice", 500, "cash", "vendor_other_charge", vWithStock.id, vWithStock.name, "Ice");
+        store.recordLaborPayment("WithStock — Fuel", 800, "bank", "vendor_other_charge", vWithStock.id, vWithStock.name, "Fuel");
+        store.recordLaborPayment("Vendor Labor: WithStock", 400, "cash", "vendor_labor", vWithStock.id, vWithStock.name, "Unload");
+
+        DailyReportSummary beforeSettle = store.getDailySummary(LocalDate.now());
+        // Cash in Hand = 10000 - 500 (cash other charge) - 400 (cash vendor labor) = 9100 (Bank 800 NOT deducted!)
+        assertTrue(Math.abs(beforeSettle.totalCashInHand() - 9100.0) < 0.01,
+                "Expected Cash in Hand 9100 before settlement, got " + beforeSettle.totalCashInHand());
+
+        List<LaborPayment> unsettledVL = store.getUnsettledVendorLaborCharges(vWithStock.id);
+        assertTrue(unsettledVL.size() == 1 && Math.abs(unsettledVL.get(0).amount - 400.0) < 0.01,
+                "Unsettled vendor labor charge must be 400");
+
+        // 4. Settle vendor in CASH with auto-loaded 400 labor -> netPayable = 9000 - 400 = 8600 -> deducts 8600 from Cash in Hand & adds Other Payment!
+        VendorSettlement stCash = store.settleVendor(vWithStock, 400, 0, "cash", "Cash settle", null, null);
+        assertTrue("cash".equals(stCash.paymentMethod) && Math.abs(stCash.netPayable - 8600.0) < 0.01,
+                "Expected cash settlement netPayable 8600, got " + stCash.netPayable);
+        assertTrue(store.getUnsettledVendorLaborCharges(vWithStock.id).isEmpty(),
+                "Vendor labor charge must be marked settled");
+        DailyReportSummary afterCashSettle = store.getDailySummary(LocalDate.now());
+        // Cash in Hand = 9100 - 8600 = 500!
+        assertTrue(Math.abs(afterCashSettle.totalCashInHand() - 500.0) < 0.01,
+                "Cash settlement must deduct netPayable from Cash in Hand (expected 500, got " + afterCashSettle.totalCashInHand() + ")");
+
+        // 5. Second sale settled via BANK -> must NOT deduct from Cash in Hand!
+        SaleItem si2 = new SaleItem();
+        si2.batchId = b.id; si2.batchCode = b.batchCode; si2.vendorId = vWithStock.id; si2.vendorName = vWithStock.name;
+        si2.fruitName = b.fruitName; si2.weightKg = 10; si2.unitPrice = 500; si2.lineTotal = 5000;
+        si2.commissionAmount = 500; si2.vendorAmount = 4500;
+        store.completeSale(null, "Walk-in", "cash", Collections.singletonList(si2), 5000, 0, 0, 0, "");
+        VendorSettlement stBank = store.settleVendor(vWithStock, 0, 0, "bank", "Bank settle", null, null);
+        assertTrue("bank".equals(stBank.paymentMethod), "Expected bank paymentMethod");
+        DailyReportSummary afterBankSettle = store.getDailySummary(LocalDate.now());
+        // Cash in Hand = 500 + 5000 = 5500 (Bank settlement 4500 NOT deducted from Cash in Hand!)
+        assertTrue(Math.abs(afterBankSettle.totalCashInHand() - 5500.0) < 0.01,
+                "Bank settlement must NOT deduct from Cash in Hand (expected 5500, got " + afterBankSettle.totalCashInHand() + ")");
     }
 
     private static void assertTrue(boolean cond, String msg) {

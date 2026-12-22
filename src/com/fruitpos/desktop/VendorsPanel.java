@@ -255,6 +255,18 @@ public final class VendorsPanel extends JPanel {
                 btns.add(editBtn);
                 btns.add(inBtn);
                 btns.add(settleBtn);
+                if (store.vendorHasAnyStock(sel.vendor.id)) {
+                    JButton otherChgBtn = UiTheme.secondaryButton(
+                            (store.isFreeTier() ? "[Pro] " : "") + s.t("වෙනත් ගාස්තු", "Other Charges"), dark);
+                    otherChgBtn.addActionListener(e -> {
+                        if (store.isFreeTier()) {
+                            UiTheme.showFullAccessRequired(this, store, "Vendor Other Charges", onRefreshApp);
+                            return;
+                        }
+                        openVendorOtherChargesDialog(sel.vendor);
+                    });
+                    btns.add(otherChgBtn);
+                }
 
                 card.add(headRow);
                 card.add(Box.createVerticalStrut(6));
@@ -349,7 +361,8 @@ public final class VendorsPanel extends JPanel {
             tm.addRow(new Object[]{
                 b.batchCode,
                 b.isPurchased() ? s.purchasedStock() : s.vendorStock(),
-                Models.resolveFruitForLang(b.fruitName, store.settings.language),
+                Models.resolveFruitForLang(b.fruitName, store.settings.language)
+                        + (b.quality != null && !b.quality.trim().isEmpty() ? " [" + b.quality.trim() + "]" : ""),
                 b.sourceDisplayName(),
                 qty,
                 cost,
@@ -598,14 +611,46 @@ public final class VendorsPanel extends JPanel {
                 }
             });
         }
-        JComboBox<String> fruitCb = new JComboBox<>();
-        fruitCb.setEditable(true);
-        Runnable reloadFruits = () -> {
-            fruitCb.removeAllItems();
-            for (FruitCatalogItem f : store.fruits) fruitCb.addItem(f.name);
+        final String[] selectedFruitHolder = {isEdit ? existing.fruitName : ""};
+        final String[] selectedQualityHolder = {isEdit ? existing.quality : ""};
+
+        JPanel fruitTilesWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+        fruitTilesWrap.setBackground(UiTheme.card(dark));
+        JTextField fruitFilterF = new JTextField();
+        UiTheme.styleField(fruitFilterF, dark);
+        JLabel selFruitLbl = new JLabel(selectedFruitHolder[0].isEmpty()
+                ? s.t("තෝරාගත් පළතුර: -", "Selected Fruit: -")
+                : Models.resolveFruitForLang(selectedFruitHolder[0], store.settings.language));
+        selFruitLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        selFruitLbl.setForeground(UiTheme.PRIMARY);
+
+        // Wire selection re-render cleanly
+        Runnable[] rebuildFruitRef = new Runnable[1];
+        rebuildFruitRef[0] = () -> {
+            fruitTilesWrap.removeAll();
+            String fq = fruitFilterF.getText().trim().toLowerCase();
+            for (FruitCatalogItem f : store.fruits) {
+                if (!fq.isEmpty() && !f.name.toLowerCase().contains(fq)) continue;
+                boolean isSel = f.name.equals(selectedFruitHolder[0]);
+                String label = Models.resolveFruitForLang(f.name, store.settings.language);
+                JButton tile = isSel ? UiTheme.primaryButton(label) : UiTheme.secondaryButton(label, dark);
+                tile.setFont(UiTheme.uiFont(isSel ? Font.BOLD : Font.PLAIN, 12));
+                tile.addActionListener(ev -> {
+                    selectedFruitHolder[0] = f.name;
+                    selFruitLbl.setText(label);
+                    rebuildFruitRef[0].run();
+                });
+                fruitTilesWrap.add(tile);
+            }
+            fruitTilesWrap.revalidate();
+            fruitTilesWrap.repaint();
         };
-        reloadFruits.run();
-        if (isEdit) fruitCb.setSelectedItem(existing.fruitName);
+        fruitFilterF.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { rebuildFruitRef[0].run(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { rebuildFruitRef[0].run(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { rebuildFruitRef[0].run(); }
+        });
+        rebuildFruitRef[0].run();
 
         JButton addFruitInlineBtn = UiTheme.secondaryButton("+ " + s.t("පළතුරක් එක් කරන්න", "Add Fruit Type"), dark);
         addFruitInlineBtn.addActionListener(e -> {
@@ -623,7 +668,6 @@ public final class VendorsPanel extends JPanel {
                 String en = enF.getText().trim();
                 if (!si.isEmpty() || !en.isEmpty()) {
                     store.addFruit(si.isEmpty() ? en : si, en.isEmpty() ? si : en);
-                    reloadFruits.run();
                     String combined = (si.isEmpty() ? en : si) + (en.isEmpty() || en.equals(si) ? "" : " / " + en);
                     String matched = combined;
                     for (FruitCatalogItem item : store.fruits) {
@@ -632,14 +676,45 @@ public final class VendorsPanel extends JPanel {
                             matched = item.name;
                         }
                     }
-                    fruitCb.setSelectedItem(matched);
+                    selectedFruitHolder[0] = matched;
+                    selFruitLbl.setText(Models.resolveFruitForLang(matched, store.settings.language));
+                    rebuildFruitRef[0].run();
                 }
             }
         });
-        JPanel fruitRow = new JPanel(new BorderLayout(6, 0));
-        fruitRow.setOpaque(false);
-        fruitRow.add(fruitCb, BorderLayout.CENTER);
-        fruitRow.add(addFruitInlineBtn, BorderLayout.EAST);
+
+        JPanel qualityPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        qualityPanel.setOpaque(false);
+        Runnable[] rebuildQualityRef = new Runnable[1];
+        rebuildQualityRef[0] = () -> {
+            qualityPanel.removeAll();
+            for (String qOpt : Models.QUALITY_OPTIONS) {
+                boolean isSel = qOpt.equals(selectedQualityHolder[0]);
+                String lbl = qOpt.isEmpty() ? s.t("සාමාන්‍ය", "Standard") : qOpt;
+                JButton qBtn = isSel ? UiTheme.primaryButton(lbl) : UiTheme.secondaryButton(lbl, dark);
+                qBtn.setFont(UiTheme.uiFont(isSel ? Font.BOLD : Font.PLAIN, 11));
+                qBtn.addActionListener(ev -> {
+                    selectedQualityHolder[0] = qOpt;
+                    rebuildQualityRef[0].run();
+                });
+                qualityPanel.add(qBtn);
+            }
+            qualityPanel.revalidate();
+            qualityPanel.repaint();
+        };
+        rebuildQualityRef[0].run();
+
+        JPanel fruitSection = new JPanel(new BorderLayout(6, 6));
+        fruitSection.setOpaque(false);
+        JPanel fruitTop = new JPanel(new BorderLayout(6, 0));
+        fruitTop.setOpaque(false);
+        fruitTop.add(fruitFilterF, BorderLayout.CENTER);
+        fruitTop.add(addFruitInlineBtn, BorderLayout.EAST);
+        JScrollPane fruitTilesScroll = UiTheme.styledScroll(fruitTilesWrap, dark);
+        fruitTilesScroll.setPreferredSize(new Dimension(420, 105));
+        fruitSection.add(fruitTop, BorderLayout.NORTH);
+        fruitSection.add(fruitTilesScroll, BorderLayout.CENTER);
+        fruitSection.add(selFruitLbl, BorderLayout.SOUTH);
 
         JComboBox<String> unitCb = new JComboBox<>(new String[]{"KG", "Boxes"});
         if (isEdit && existing.isBoxes()) unitCb.setSelectedIndex(1);
@@ -651,29 +726,51 @@ public final class VendorsPanel extends JPanel {
                 ? String.format("%.2f", existing.purchaseUnitCost) : "");
         JTextField notesF = new JTextField(isEdit ? existing.notes : "");
 
-        JPanel form = new JPanel(new GridLayout(0, 2, 10, 8));
-        form.add(new JLabel("Stock Type:"));
-        form.add(new JLabel(purchased ? s.purchasedStock() : s.vendorStock()));
-        form.add(new JLabel("Vendor:"));
-        form.add(vendorRow);
+        JPanel topFields = new JPanel(new GridLayout(0, 2, 10, 8));
+        topFields.setOpaque(false);
+        topFields.add(new JLabel("Stock Type:"));
+        topFields.add(new JLabel(purchased ? s.purchasedStock() : s.vendorStock()));
+        topFields.add(new JLabel("Vendor:"));
+        topFields.add(vendorRow);
         if (purchased) {
-            form.add(new JLabel("Supplier / Seller (Optional):"));
-            form.add(supplierF);
+            topFields.add(new JLabel("Supplier / Seller (Optional):"));
+            topFields.add(supplierF);
         }
-        form.add(new JLabel("Batch Code:"));
-        form.add(batchF);
-        form.add(new JLabel("Fruit Type:"));
-        form.add(fruitRow);
-        form.add(new JLabel("Unit (KG / Boxes):"));
-        form.add(unitCb);
-        form.add(new JLabel("Quantity:"));
-        form.add(qtyF);
+        topFields.add(new JLabel("Batch Code:"));
+        topFields.add(batchF);
+
+        JPanel bottomFields = new JPanel(new GridLayout(0, 2, 10, 8));
+        bottomFields.setOpaque(false);
+        bottomFields.add(new JLabel("Unit (KG / Boxes):"));
+        bottomFields.add(unitCb);
+        bottomFields.add(new JLabel("Quantity:"));
+        bottomFields.add(qtyF);
         if (purchased) {
-            form.add(new JLabel("Purchase Unit Cost (Rs.):"));
-            form.add(unitCostF);
+            bottomFields.add(new JLabel("Purchase Unit Cost (Rs.):"));
+            bottomFields.add(unitCostF);
         }
-        form.add(new JLabel("Notes:"));
-        form.add(notesF);
+        bottomFields.add(new JLabel("Notes:"));
+        bottomFields.add(notesF);
+
+        JPanel form = new JPanel();
+        form.setOpaque(false);
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.add(topFields);
+        form.add(Box.createVerticalStrut(8));
+        JLabel fLbl = new JLabel(s.t("පළතුරු වර්ගය තෝරන්න (Fruit Type):", "Select Fruit Type (Tiles):"));
+        fLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        form.add(fLbl);
+        form.add(Box.createVerticalStrut(4));
+        fruitSection.setAlignmentX(Component.LEFT_ALIGNMENT);
+        form.add(fruitSection);
+        form.add(Box.createVerticalStrut(6));
+        JLabel qLbl = new JLabel(s.t("ගුණාත්මකභාවය (Quality):", "Quality:"));
+        qLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        form.add(qLbl);
+        qualityPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        form.add(qualityPanel);
+        form.add(Box.createVerticalStrut(8));
+        form.add(bottomFields);
 
         boolean ok = UiTheme.showThemedFormDialog(this,
                 isEdit ? "Edit Stock" : (purchased ? s.purchasedStock() : s.vendorStock()),
@@ -686,7 +783,7 @@ public final class VendorsPanel extends JPanel {
             }
             double qty;
             try { qty = Double.parseDouble(qtyF.getText().trim()); } catch (Exception ex) { return; }
-            String fruit = fruitCb.getSelectedItem() == null ? "" : String.valueOf(fruitCb.getSelectedItem()).trim();
+            String fruit = selectedFruitHolder[0] == null ? "" : selectedFruitHolder[0].trim();
             if (fruit.isEmpty() || qty <= 0) return;
             Vendor v = store.vendors.get(vIdx);
             String unit = unitCb.getSelectedIndex() == 1 ? "boxes" : "kg";
@@ -698,6 +795,7 @@ public final class VendorsPanel extends JPanel {
                 existing.batchCode = batchF.getText().trim();
                 existing.vendorId = v.id;
                 existing.fruitName = fruit;
+                existing.quality = selectedQualityHolder[0] == null ? "" : selectedQualityHolder[0].trim();
                 existing.stockUnit = unit;
                 existing.purchaseUnitCost = purchased ? unitCost : 0.0;
                 existing.purchaseTotalCost = purchased ? totalCost : 0.0;
@@ -718,7 +816,7 @@ public final class VendorsPanel extends JPanel {
                 existing.isClosed = false;
                 store.updateBatch(existing);
             } else {
-                store.addBatch(batchF.getText().trim(), v.id, fruit, unit, source,
+                store.addBatch(batchF.getText().trim(), v.id, fruit, selectedQualityHolder[0], unit, source,
                         unitCost, totalCost, supplierF.getText().trim(), qty, notesF.getText().trim());
             }
         }
@@ -871,12 +969,27 @@ public final class VendorsPanel extends JPanel {
         shareVal.setFont(UiTheme.uiFont(Font.BOLD, 13)); shareVal.setForeground(UiTheme.text(dark));
         netVal.setFont(UiTheme.uiFont(Font.BOLD, 16)); netVal.setForeground(UiTheme.PRIMARY);
 
-        JTextField laborF = new JTextField("0");
+        List<LaborPayment> unsettledVendorLabor = store.getUnsettledVendorLaborCharges(sum.vendor.id);
+        double autoVendorLabor = 0.0;
+        for (LaborPayment lp : unsettledVendorLabor) autoVendorLabor += lp.amount;
+
+        JTextField laborF = new JTextField(autoVendorLabor > 0 ? String.format("%.2f", autoVendorLabor) : "0");
         JTextField transF = new JTextField("0");
         JTextField notesF = new JTextField();
         UiTheme.styleField(laborF, dark);
         UiTheme.styleField(transF, dark);
         UiTheme.styleField(notesF, dark);
+
+        JRadioButton settleCashRb = new JRadioButton(s.t("මුදල් (Cash — Cash in Hand අඩු වී Other Payments වෙත)", "Cash (Deduct Cash in Hand & Add to Other Payments)"), true);
+        JRadioButton settleBankRb = new JRadioButton(s.t("බැංකු (Bank)", "Bank"), false);
+        settleCashRb.setOpaque(false); settleBankRb.setOpaque(false);
+        settleCashRb.setForeground(UiTheme.text(dark)); settleBankRb.setForeground(UiTheme.text(dark));
+        ButtonGroup payMethodBg = new ButtonGroup();
+        payMethodBg.add(settleCashRb); payMethodBg.add(settleBankRb);
+        JPanel payMethodRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        payMethodRow.setOpaque(false);
+        payMethodRow.add(settleCashRb);
+        payMethodRow.add(settleBankRb);
 
         final boolean[] updating = {false};
         Runnable recompute = () -> {
@@ -988,9 +1101,13 @@ public final class VendorsPanel extends JPanel {
         JLabel l1 = new JLabel("Gross Sales:"); l1.setForeground(UiTheme.muted(dark));
         JLabel l2 = new JLabel("Commission:"); l2.setForeground(UiTheme.muted(dark));
         JLabel l3 = new JLabel("Vendor Payable:"); l3.setForeground(UiTheme.muted(dark));
-        JLabel l4 = new JLabel("Labor Deduction (Rs.):"); l4.setForeground(UiTheme.text(dark));
-        JLabel l5 = new JLabel("Transport Deduction (Rs.):"); l5.setForeground(UiTheme.text(dark));
+        JLabel l4 = new JLabel(autoVendorLabor > 0
+                ? "Labor Deduction (Auto-added Rs. " + UiTheme.money(autoVendorLabor) + "):"
+                : "Labor Deduction (Rs.):");
+        l4.setForeground(UiTheme.text(dark));
+        JLabel l5 = new JLabel("Other Charge Deduction (Rs.):"); l5.setForeground(UiTheme.text(dark));
         JLabel l6 = new JLabel("Notes:"); l6.setForeground(UiTheme.text(dark));
+        JLabel lPay = new JLabel("Payment Method (Cash / Bank):"); lPay.setForeground(UiTheme.text(dark));
         JLabel l7 = new JLabel("Net Payable:"); l7.setFont(UiTheme.uiFont(Font.BOLD, 15)); l7.setForeground(UiTheme.text(dark));
         formCard.add(l1); formCard.add(grossVal);
         formCard.add(l2); formCard.add(commVal);
@@ -998,6 +1115,7 @@ public final class VendorsPanel extends JPanel {
         formCard.add(l4); formCard.add(laborF);
         formCard.add(l5); formCard.add(transF);
         formCard.add(l6); formCard.add(notesF);
+        formCard.add(lPay); formCard.add(payMethodRow);
         formCard.add(l7); formCard.add(netVal);
 
         JPanel center = new JPanel(new BorderLayout(0, 10));
@@ -1057,8 +1175,9 @@ public final class VendorsPanel extends JPanel {
                     editedList.add(ed);
                 }
             }
+            String payMethod = settleBankRb.isSelected() ? "bank" : "cash";
             VendorSettlement st = store.settleVendor(
-                    sum.vendor, l, t, notesF.getText().trim(), editedList, isSplit ? selectedIds : null);
+                    sum.vendor, l, t, payMethod, notesF.getText().trim(), editedList, isSplit ? selectedIds : null);
             dlg.dispose();
             ReceiptPrinter.showPreviewDialog(this, store,
                     ReceiptPrinter.renderSettlementReceipt(st, store.settings, s), st.settlementNo);
@@ -1070,6 +1189,47 @@ public final class VendorsPanel extends JPanel {
         recompute.run();
         dlg.setContentPane(root);
         dlg.setVisible(true);
+    }
+
+    private void openVendorOtherChargesDialog(Vendor vendor) {
+        Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
+        JRadioButton cashRb = new JRadioButton(s.t("මුදල් (Cash — Cash in Hand අඩු වී Other Payments වෙත)", "Cash (Deduct Cash in Hand & Add to Other Payments)"), true);
+        JRadioButton bankRb = new JRadioButton(s.t("බැංකු (Bank — Bank Other Payment)", "Bank (Record as Bank in Other Payments)"), false);
+        cashRb.setOpaque(false); bankRb.setOpaque(false);
+        cashRb.setForeground(UiTheme.text(dark)); bankRb.setForeground(UiTheme.text(dark));
+        ButtonGroup bg = new ButtonGroup();
+        bg.add(cashRb); bg.add(bankRb);
+
+        JTextField amtF = new JTextField();
+        JTextField noteF = new JTextField();
+        JPanel form = new JPanel(new GridLayout(0, 1, 4, 6));
+        form.add(cashRb);
+        form.add(bankRb);
+        form.add(new JLabel("Amount (Rs.):"));
+        form.add(amtF);
+        form.add(new JLabel("Note / Description:"));
+        form.add(noteF);
+
+        boolean ok = UiTheme.showThemedFormDialog(this,
+                s.t("වෙනත් ගාස්තු", "Other Charges") + " — " + vendor.displayNameWithArea(),
+                form, dark, s.save(), s.cancel());
+        if (ok) {
+            double amt;
+            try { amt = Double.parseDouble(amtF.getText().trim()); } catch (Exception ex) { return; }
+            if (amt <= 0) return;
+            String method = bankRb.isSelected() ? "bank" : "cash";
+            String note = noteF.getText().trim();
+            store.recordLaborPayment(
+                    vendor.name + " — " + (note.isEmpty() ? "Other Charge" : note),
+                    amt, method, "vendor_other_charge", vendor.id, vendor.name, note);
+            JOptionPane.showMessageDialog(this,
+                    "cash".equals(method)
+                            ? s.t("වෙනත් ගාස්තු Cash ලෙස සුරකින ලදී (Cash in Hand අඩු වී Other Payments වෙත එක් විය).",
+                                  "Saved as Cash (deducted from Cash in Hand & added to Other Payments).")
+                            : s.t("වෙනත් ගාස්තු Bank ලෙස Other Payments වෙත සුරකින ලදී.",
+                                  "Saved as Bank in Other Payments."));
+        }
     }
 
     private void openFruitCatalogDialog() {

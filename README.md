@@ -1,12 +1,12 @@
-# 🥭 Fruit Wholesale POS — Windows Desktop Edition (`v1.2.3`)
+# 🥭 Fruit Wholesale POS — Windows Desktop Edition (`v1.2.4`)
 
-![Version](https://img.shields.io/badge/version-1.2.3-1B7F4B)
+![Version](https://img.shields.io/badge/version-1.2.4-1B7F4B)
 ![Platform](https://img.shields.io/badge/platform-Windows%20EXE%20%7C%20JAR-0078D6)
 ![Java](https://img.shields.io/badge/Java-17%2B-ED8B00)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
 ![License](https://img.shields.io/badge/license-Proprietary%20(All%20Rights%20Reserved)-red)
 
-Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Wholesale POS (`v1.2.3`)** packaged as both a **native Windows `.exe`** (no Java installation required) and a portable **`.jar`**. Built with full **Sinhala & English** UI, **Simple & Classic POS Billing modes**, **USB RAW ESC/POS, Wi-Fi ESC/POS & Windows printing**, **Firebase Cloud Sync & Cross-Device Sync with Android POS**, and **asymmetric ECDSA P-256 offline licensing**.
+Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Wholesale POS (`v1.2.4`)** packaged as both a **native Windows `.exe`** (no Java installation required) and a portable **`.jar`**. Built with full **Sinhala & English** UI, **Simple & Classic POS Billing modes**, **USB RAW ESC/POS, Wi-Fi ESC/POS & Windows printing**, **Firebase Cloud Sync & Cross-Device Sync with Android POS**, and **asymmetric ECDSA P-256 offline licensing**.
 
 ---
 
@@ -16,17 +16,17 @@ Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Whol
 - **POS Billing (`Simple Mode` & `Classic Mode`) & Returns**:
   - **Simple Mode POS Billing (`v1.2.2` – `v1.2.3`)**: Switchable toggle in POS Billing featuring **Auto-Select Single Stock**, a **Select Batch** popup (**Vendor Tiles → Fruit Type Tiles**, auto-selecting when a vendor has 1 stock type), **Price By** defaulting to **Per KG**, an **Additional Charges** popup (Labor Fee, **Other Charge**, Discount), and a **Pay Now** popup with **4 Payment Mode Tiles** (`Cash`, `Bank` *[Full Access]*, `Credit`, `Partial`) + **Select Customer**.
   - **Quick Add Customer (`+ Add New`)**: Add either a **Temporary Customer** (for this bill only) or a **Permanent Customer** right inside POS Billing.
-  - KG & Boxes/Crates billing, **Discount (Rs.)**, Additional Charges *(Full Access)*, **Cheque Credit 2-Bill Print** *(Full Access — Customer Copy + Shop Copy with Signature Space)*, optional **Previous Credit Balance on Bill**, **Non-Stock Quick Bill**, inline **Other Payments** (saves quietly; print anytime from **Other Payments History** with Today/All filter) & **Settle Credit**, and KG/Box Returns.
+  - KG & Boxes/Crates billing, **Discount (Rs.)**, Additional Charges *(Full Access)*, **Cheque Credit 2-Bill Print** *(Full Access — Customer Copy + Shop Copy with Signature Space)*, optional **Previous Credit Balance on Bill**, **Non-Stock Bills with History** (replaces Settle Credit in POS Billing; includes **Select Date** filter, Reprint & **Remove from History**), inline **Other Payments** (**Vendors Labor Charge** [vendors with stocks only, auto-added to Vendor Settlement] & **Others**), and KG/Box Returns.
 - **Desktop Notifications (`v1.2.2`)**:
   - Native Windows system-tray notification whenever a bill is released.
   - Startup reminder notification & alert dialog when a Full Access license is expiring within **≤ 3 days**.
 - **Vendors, Stocks & Customers**:
-  - Simplified click-to-view Vendors list, quick **+ Add Vendor** / **+ Add Fruit Type** in Stock In, smart `VendorName-MM/DD-NN` Batch IDs for **Vendor Stock** and **Purchased Stock** (`PUR-...`, 0% commission).
+  - Simplified click-to-view Vendors list with **Other Charges** (Cash deducts from Cash in Hand & adds to Other Payments; Bank logs as Bank Other Payment) whenever the vendor has stock, **Stock In** with interactive **Fruit Type Tiles + Quality Selection**, quick **+ Add Vendor** / **+ Add Fruit Type**, and smart `VendorName-MM/DD-NN` Batch IDs for **Vendor Stock** and **Purchased Stock** (`PUR-...`, 0% commission).
   - **Clear Stock (`Add as Damage` or `Remove`) & Damage Stock on Vendor Settlement (`v1.2.3`)**: Clear leftover stock as **Damage** (automatically itemized on the **Vendor Settlement Bill**) or **Remove** directly.
-  - **Split & Editable Vendor Settlements** *(Full Access)*: Settle all stock, split by date, or pick custom items with editable price/commission/qty, including automatic **Damage Stock** listing on printed settlement receipts.
+  - **Split, Editable & Cash/Bank Vendor Settlements (`v1.2.4`)** *(Full Access)*: Auto-includes unsettled **Vendors Labor Charges**, settles all/by-date/custom items with editable price/commission/qty, and lets you settle via **Cash** (auto-deducts from Cash in Hand & adds to Other Payments) or **Bank**.
   - **Customers & Old Credit History**: 3-tab customer ledger (**Old Credit** *[Full Access]*, **Credit Invoices**, **Payments** + Print History), `#OC-...` opening credit entries *(Full Access)*, and **Remove Customer** *(Full Access)*.
 - **Reports & Excel CSV Export** *(Full Access)*:
-  - **Daily Sales Report — Sold Items & Prices + Every Bill Printable (`v1.2.3`)**: Printing **Today's Sale** includes the itemized **Sold Items & Prices** breakdown. Click any metric row for Brief History, then click any `[PRINT]` bill, credit payment, return, other payment, or past vendor settlement row to open its full Print/Share Preview (including Customer + Shop copies for Cheque bills). Separates **Credit Given** into **Cash Credit** and **Cheque Credit** histories (with Cheque No), plus **Bank Sales**.
+  - **Daily Sales Report — Color-Coded Credit/Partial Status, Sold Items & Prices + Every Bill Printable (`v1.2.4`)**: In **Today's Sales Brief History**, Credit & Partial customer invoices highlight in **Red** if unpaid today and **Blue** if paid. Printing **Today's Sale** includes the itemized **Sold Items & Prices** breakdown. Click any `[PRINT]` row to open its full Print/Share Preview. Separates **Credit Given** into **Cash Credit** and **Cheque Credit** histories (with Cheque No), plus **Bank Sales**.
   - Commission Breakdown, Vendor Statement, Customer Outstanding, Purchased Stock History, and formula-safe **UTF-8 Excel CSV Export**.
 - **Thermal Printing, Company Logo Share Header & Bill Font Size**:
   - Supports **USB RAW ESC/POS** (Print Spooler or validated `COMn`/`LPTn`/`\\host\share` port), **Wi-Fi TCP/IP (`9100`)**, and **Windows System Printers**.
@@ -41,11 +41,11 @@ Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Whol
 ## 🚀 Quick Run
 
 - **Native Windows EXE (Recommended — No Java Required):**
-  Run `FruitWholesalePOS-1.2.3.exe` (installer) or extract `FruitWholesalePOS-v1.2.3-Windows-Portable-EXE.zip` and launch **`FruitWholesalePOS.exe`**.
+  Run `FruitWholesalePOS-1.2.4.exe` (installer) or extract `FruitWholesalePOS-v1.2.4-Windows-Portable-EXE.zip` and launch **`FruitWholesalePOS.exe`**.
 - **Portable JAR (Requires Java 17+):**
   Double-click **`Run-POS.bat`** or run:
   ```powershell
-  java -Dfile.encoding=UTF-8 -jar FruitWholesalePOS-v1.2.3.jar
+  java -Dfile.encoding=UTF-8 -jar FruitWholesalePOS-v1.2.4.jar
   ```
 
 Data is stored locally in `%USERPROFILE%\.fruit_wholesale_pos\pos_data.json`.

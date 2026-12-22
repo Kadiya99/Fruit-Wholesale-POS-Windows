@@ -1,13 +1,18 @@
 package com.fruitpos.desktop;
 
+import com.fruitpos.desktop.Models.NonStockBillRecord;
+
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.TableModelEvent;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Standalone Non-Stock Quick Bill Dialog:
@@ -149,12 +154,15 @@ public final class NonStockBillDialog extends JDialog {
 
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
         btns.setOpaque(false);
+        JButton histBtn = UiTheme.secondaryButton(s.history() + " (" + store.nonStockBills.size() + ")", dark);
+        histBtn.addActionListener(e -> openHistoryDialog());
         JButton previewBtn = UiTheme.secondaryButton(s.t("බිල පරීක්ෂා කරන්න", "Preview Bill"), dark);
         previewBtn.addActionListener(e -> handlePrint(false));
         JButton printBtn = UiTheme.primaryButton(s.t("මුද්‍රණය කරන්න", "Print Now"));
         printBtn.addActionListener(e -> handlePrint(true));
         JButton closeBtn = UiTheme.secondaryButton(s.close(), dark);
         closeBtn.addActionListener(e -> dispose());
+        btns.add(histBtn);
         btns.add(previewBtn);
         btns.add(printBtn);
         btns.add(closeBtn);
@@ -225,6 +233,9 @@ public final class NonStockBillDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "Enter at least one item name to print.");
             return;
         }
+        // Save to Non-Stock Bills history (does NOT touch sales, stock, or invoice numbers)
+        store.saveNonStockBill(customerField.getText(), notesField.getText(), items);
+
         BufferedImage img = ReceiptPrinter.renderNonStockBillReceipt(
                 items, customerField.getText(), notesField.getText(), store.settings, store.strings());
         if (printDirectly) {
@@ -238,5 +249,135 @@ public final class NonStockBillDialog extends JDialog {
         } else {
             ReceiptPrinter.showPreviewDialog(this, store, img, "Non_Stock_Bill");
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<ReceiptPrinter.NonStockBillItem> parseRecordItems(NonStockBillRecord rec) {
+        List<ReceiptPrinter.NonStockBillItem> out = new ArrayList<>();
+        try {
+            Object parsed = MiniJson.parse(rec.itemsJson);
+            if (parsed instanceof List<?>) {
+                for (Object o : (List<?>) parsed) {
+                    if (o instanceof Map<?, ?>) {
+                        Map<String, Object> m = (Map<String, Object>) o;
+                        out.add(new ReceiptPrinter.NonStockBillItem(
+                                MiniJson.str(m, "item_name", ""),
+                                MiniJson.numDouble(m, "quantity", 0.0),
+                                MiniJson.numDouble(m, "unit_price", 0.0),
+                                MiniJson.numInt(m, "boxes", 0)
+                        ));
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private void openHistoryDialog() {
+        Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
+        DateTimeFormatter dtFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+        JDialog dlg = new JDialog(this, s.t("තොග-රහිත බිල්පත් ඉතිහාසය", "Non-Stock Bills History"),
+                ModalityType.APPLICATION_MODAL);
+        dlg.setSize(720, 480);
+        dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel(new BorderLayout(8, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        top.setOpaque(false);
+        JLabel dateLbl = new JLabel(s.t("දිනය තෝරන්න (YYYY-MM-DD):", "Select Date (YYYY-MM-DD):"));
+        dateLbl.setFont(UiTheme.uiFont(Font.BOLD, 12));
+        dateLbl.setForeground(UiTheme.text(dark));
+        JTextField dateField = new JTextField("", 11);
+        UiTheme.styleField(dateField, dark);
+        JButton todayBtn = UiTheme.secondaryButton(s.t("අද", "Today"), dark);
+        JButton filterBtn = UiTheme.secondaryButton(s.t("පෙරහන් කරන්න", "Filter"), dark);
+        JButton allBtn = UiTheme.secondaryButton(s.t("සියලු දින", "All Dates"), dark);
+        top.add(dateLbl);
+        top.add(dateField);
+        top.add(filterBtn);
+        top.add(todayBtn);
+        top.add(allBtn);
+        root.add(top, BorderLayout.NORTH);
+
+        String[] cols = {"Date / Time", "Customer", "Items", "Boxes", "Total (Rs.)"};
+        DefaultTableModel tm = new DefaultTableModel(cols, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        JTable tbl = new JTable(tm);
+        UiTheme.styleTable(tbl, dark, 2, 3, 4);
+        tbl.setRowHeight(32);
+
+        List<NonStockBillRecord> currentList = new ArrayList<>();
+        Runnable reload = () -> {
+            tm.setRowCount(0);
+            currentList.clear();
+            LocalDate filterDate = null;
+            String raw = dateField.getText().trim();
+            if (!raw.isEmpty()) {
+                try {
+                    filterDate = LocalDate.parse(raw);
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(dlg, "Use YYYY-MM-DD date format (e.g. " + LocalDate.now() + ").");
+                    return;
+                }
+            }
+            for (NonStockBillRecord rec : store.getNonStockBills(filterDate)) {
+                currentList.add(rec);
+                List<ReceiptPrinter.NonStockBillItem> its = parseRecordItems(rec);
+                String cust = rec.customerName.isEmpty() ? s.walkInCustomer() : rec.customerName;
+                tm.addRow(new Object[]{
+                    dtFmt.format(Models.parseIso(rec.createdAt)),
+                    cust,
+                    its.size() + " items",
+                    rec.totalBoxes,
+                    UiTheme.money(rec.totalAmount)
+                });
+            }
+        };
+        filterBtn.addActionListener(e -> reload.run());
+        dateField.addActionListener(e -> reload.run());
+        todayBtn.addActionListener(e -> { dateField.setText(LocalDate.now().toString()); reload.run(); });
+        allBtn.addActionListener(e -> { dateField.setText(""); reload.run(); });
+        reload.run();
+
+        root.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        foot.setOpaque(false);
+        JButton printSelBtn = UiTheme.primaryButton(s.t("නැවත මුද්‍රණය / බලන්න", "Preview / Reprint"));
+        printSelBtn.addActionListener(e -> {
+            int row = tbl.getSelectedRow();
+            if (row < 0 || row >= currentList.size()) return;
+            NonStockBillRecord rec = currentList.get(row);
+            BufferedImage img = ReceiptPrinter.renderNonStockBillReceipt(
+                    parseRecordItems(rec), rec.customerName, rec.notes, store.settings, s);
+            ReceiptPrinter.showPreviewDialog(dlg, store, img, "Non_Stock_Bill");
+        });
+        JButton removeBtn = UiTheme.dangerButton(s.t("ඉතිහාසයෙන් ඉවත් කරන්න", "Remove from History"));
+        removeBtn.addActionListener(e -> {
+            int row = tbl.getSelectedRow();
+            if (row < 0 || row >= currentList.size()) return;
+            NonStockBillRecord rec = currentList.get(row);
+            int ok = JOptionPane.showConfirmDialog(dlg,
+                    s.t("මෙම තොග-රහිත බිල ඉතිහාසයෙන් මකා දමන්නද?", "Remove this Non-Stock Bill from history?"),
+                    s.t("ඉවත් කරන්න", "Remove"), JOptionPane.YES_NO_OPTION);
+            if (ok == JOptionPane.YES_OPTION) {
+                store.deleteNonStockBill(rec.id);
+                reload.run();
+            }
+        });
+        JButton closeBtn = UiTheme.secondaryButton(s.close(), dark);
+        closeBtn.addActionListener(e -> dlg.dispose());
+        foot.add(printSelBtn);
+        foot.add(removeBtn);
+        foot.add(closeBtn);
+        root.add(foot, BorderLayout.SOUTH);
+
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
     }
 }

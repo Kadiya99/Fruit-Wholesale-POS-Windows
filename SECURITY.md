@@ -6,8 +6,8 @@ Security fixes and patches are actively provided for the latest release line acr
 
 | Version | Supported | Notes |
 | --- | :---: | --- |
-| `v1.2.3` | ✅ Yes | Current release — ECDSA P-256 licensing, offline backup Phone/UID verification, Exit Confirmation w/ Backup, hardened cloud rules |
-| `v1.2.0` – `v1.2.2` | ⚠️ Upgrade | Please upgrade to `v1.2.3` for the latest stability, data-safety backup-before-exit protection & Vendor Damage Stock audit trail |
+| `v1.2.4` | ✅ Yes | Current release — ECDSA P-256 licensing, offline backup Phone/UID verification, Cash/Bank accounting audit trail, Exit Backup protection |
+| `v1.2.0` – `v1.2.3` | ⚠️ Upgrade | Please upgrade to `v1.2.4` for Cash vs. Bank Cash-in-Hand isolation, Non-Stock Bills history & Vendor Settlement audit trail |
 | `< v1.2.0` | ❌ No | End of support; legacy symmetric licensing & older cloud rules — upgrade immediately |
 
 ---
@@ -20,7 +20,7 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Windows Des
 - **Direct Contact**: SMS / WhatsApp `+94750750651` with a brief summary and reproduction steps.
 
 ### What to Include in Your Report
-1. Affected build (**Windows `.exe` Installer**, **Portable `.exe`**, or **`.jar`**) and exact app version (e.g. `v1.2.3`).
+1. Affected build (**Windows `.exe` Installer**, **Portable `.exe`**, or **`.jar`**) and exact app version (e.g. `v1.2.4`).
 2. Clear steps to reproduce the issue or proof-of-concept details.
 3. Potential impact (e.g. local data exposure, Firebase sync isolation, backup ownership bypass, OAuth redirect handling, updater verification).
 
@@ -31,7 +31,7 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Windows Des
 
 ---
 
-## Security Architecture & Controls (`v1.2.3`)
+## Security Architecture & Controls (`v1.2.4`)
 
 ### 1. Asymmetric ECDSA P-256 Offline Licensing (`FW3`)
 - License keys are signed with **ECDSA P-256 (`NIST P-256` / `SHA-256`)** and bound to the workstation's unique Device ID and expiration date.
@@ -39,10 +39,11 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Windows Des
 - Startup cloud sync enforces admin revocations and alerts users with a desktop notification & reminder dialog when a Full Access license is expiring within **3 days**.
 
 ### 2. Offline Backup Ownership Verification & Safe Exit (`v1.2.2` – `v1.2.3`)
-- Offline JSON backups embed normalized **Phone Number** (`backup_owner_phone_normalized`) and **Firebase Auth UID** (`backup_owner_uid`) metadata (100% compatible with Android POS `v1.2.3`).
+- Offline JSON backups embed normalized **Phone Number** (`backup_owner_phone_normalized`) and **Firebase Auth UID** (`backup_owner_uid`) metadata (100% compatible with Android POS `v1.2.4`).
 - Restoring an offline JSON backup checks **both Phone Number and Firebase UID** and proceeds **only if at least one matches** the active shop account.
 - **Exit Confirmation with Backup Before Exit (`v1.2.3`)**: Closing the desktop window prompts confirmation with a one-click **Backup Before Exit** save dialog to prevent accidental exit without saving an offline backup.
-- **Vendor Damage Stock Audit Trail (`v1.2.3`)**: Clearing unsold stock as **Damage** preserves damaged KG/boxes and reason in `pos_data.json` and attaches them to the **Vendor Settlement Bill** for transparent consignment reconciliation.
+- **Vendor Damage Stock & Cash/Bank Settlement Audit Trail (`v1.2.3` – `v1.2.4`)**: Clearing unsold stock as **Damage** preserves damaged KG/boxes and reason in `pos_data.json` (schema `v9`), Vendor Labor Charges auto-link on settlement without double-deduction, and Cash vs. Bank settlement/other-charge tracking isolates physical **Cash in Hand** accurately.
+- **Non-Stock Bills History Isolation (`v1.2.4`)**: Standalone Non-Stock Bills are stored separately from official sales/stock records with date filtering and manual removal.
 - Local secrets (`app_lock_pin`, `app_lock_enabled`, `license_key`, `usb_port_path`) are excluded from exported backups and preserved across restores.
 
 ### 3. Local Storage, OAuth & Cloud Isolation
