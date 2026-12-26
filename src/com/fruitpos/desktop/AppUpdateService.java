@@ -239,7 +239,7 @@ public final class AppUpdateService {
         center.add(progress, BorderLayout.SOUTH);
         root.add(center, BorderLayout.CENTER);
 
-        JButton installBtn = UiTheme.primaryButton("Download & Install");
+        JButton installBtn = UiTheme.primaryButton("Update & Install Now");
         installBtn.setVisible(false);
         JButton githubBtn = UiTheme.secondaryButton("Open GitHub Releases", dark);
         JButton closeBtn = UiTheme.secondaryButton("Close", dark);
@@ -389,6 +389,12 @@ public final class AppUpdateService {
     private static void installAndRestart(JDialog dlg, Path downloadedFile) {
         try {
             if (downloadedFile.toString().toLowerCase().endsWith(".exe")) {
+                JOptionPane.showMessageDialog(dlg,
+                        "Launching the Fruit Wholesale POS Update Installer.\n"
+                                + "Your shop data in %USERPROFILE%\\.fruit_wholesale_pos is preserved automatically.\n\n"
+                                + "Note: If upgrading from v1.2.4 or earlier and Windows says the folder already exists,\n"
+                                + "uninstall the old version once (your data stays safe) — from v1.2.5 onward updates replace automatically.",
+                        "Updating Fruit Wholesale POS", JOptionPane.INFORMATION_MESSAGE);
                 new ProcessBuilder(downloadedFile.toAbsolutePath().toString()).start();
                 AppLogger.get().info("Updater", "Launching Windows EXE installer", downloadedFile.toString());
                 System.exit(0);

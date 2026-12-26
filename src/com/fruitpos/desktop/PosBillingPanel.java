@@ -63,14 +63,14 @@ public final class PosBillingPanel extends JPanel {
         Strings s = store.strings();
         setBackground(UiTheme.bg(dark));
 
-        // Top inline quick actions (Mode Toggle + Non-Stock Bill + Pro Labor Payment & Settle Credit)
+        // Top inline quick actions (Mode Toggle + Other Payments / Non-Stock Bills / Settle Credit)
         JPanel topBar = new JPanel(new BorderLayout(8, 0));
         topBar.setOpaque(false);
-        JPanel topLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        JPanel topLeft = new JPanel(new UiTheme.WrapLayout(FlowLayout.LEFT, 8, 4));
         topLeft.setOpaque(false);
         boolean simpleMode = store.settings.simplePosMode;
         JButton modeToggleBtn = simpleMode
-                ? UiTheme.primaryButton(s.t("⚡ සරල බිල්පත් ක්‍රමය (Simple Mode)", "⚡ Simple Mode (Click for Classic)"))
+                ? UiTheme.primaryButton(s.t("සරල බිල්පත් ක්‍රමය (Simple Mode)", "Simple Mode (Click for Classic)"))
                 : UiTheme.secondaryButton(s.t("සරල බිල්පත් ක්‍රමය (Simple Mode)", "Switch to Simple Mode"), dark);
         modeToggleBtn.addActionListener(e -> {
             ShopSettings next = ShopSettings.fromMap(store.settings.toMap());
@@ -80,14 +80,22 @@ public final class PosBillingPanel extends JPanel {
         });
         topLeft.add(modeToggleBtn);
 
-        if (store.isFullAccess()) {
-            JButton laborBtn = UiTheme.accentButton("+ " + s.laborPayment(), UiTheme.ACCENT_INDIGO);
-            laborBtn.addActionListener(e -> openLaborPaymentDialog());
-            topLeft.add(laborBtn);
-        }
+        JButton laborBtn = UiTheme.accentButton(
+                (store.isFreeTier() ? "[Pro] " : "+ ") + s.laborPayment(), UiTheme.ACCENT_INDIGO);
+        laborBtn.addActionListener(e -> {
+            if (store.isFreeTier()) {
+                UiTheme.showFullAccessRequired(this, store, s.laborPayment(), this::rebuild);
+                return;
+            }
+            openLaborPaymentDialog();
+        });
         JButton nonStockBtn = UiTheme.accentButton("+ " + s.t("තොග-රහිත බිල්පත්", "Non-Stock Bills"), UiTheme.ACCENT_TEAL);
         nonStockBtn.addActionListener(e -> new NonStockBillDialog(SwingUtilities.getWindowAncestor(this), store).setVisible(true));
+        JButton settleCreditBtn = UiTheme.accentButton(s.settleCredit(), UiTheme.ACCENT_AMBER);
+        settleCreditBtn.addActionListener(e -> openSettleCreditDialog());
+        topLeft.add(laborBtn);
         topLeft.add(nonStockBtn);
+        topLeft.add(settleCreditBtn);
         topBar.add(topLeft, BorderLayout.WEST);
         add(topBar, BorderLayout.NORTH);
 
@@ -901,7 +909,7 @@ public final class PosBillingPanel extends JPanel {
                 String fruit = Models.resolveFruitForLang(b.fruitName, store.settings.language);
                 String rem = b.isBoxes() ? (b.remainingCrates + " Bx") : String.format("%.1f Kg", b.remainingWeightKg);
                 boolean isSel = selectedBatch != null && selectedBatch.id == b.id;
-                String label = (isSel ? "✓ " : "") + fruit + " [" + b.batchCode + " • " + rem + "]";
+                String label = (isSel ? "* " : "") + fruit + " [" + b.batchCode + " • " + rem + "]";
                 JButton fTile = isSel
                         ? UiTheme.accentButton(label, UiTheme.ACCENT_TEAL)
                         : UiTheme.secondaryButton(label, dark);
@@ -1507,42 +1515,141 @@ public final class PosBillingPanel extends JPanel {
         dlg.setVisible(true);
     }
 
-    private void openSettleCreditDialog() {
+    public void openSettleCreditDialog() {
         Strings s = store.strings();
         boolean dark = store.settings.darkMode;
-        List<Customer> debtors = new ArrayList<>();
-        for (Customer c : store.customers) if (c.outstandingBalance > 0.01) debtors.add(c);
-        if (debtors.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "No customers with outstanding credit.");
+        List<Customer> allDebtors = new ArrayList<>();
+        for (Customer c : store.customers) {
+            if (c.outstandingBalance > 0.01) allDebtors.add(c);
+        }
+        if (allDebtors.isEmpty()) {
+            JOptionPane.showMessageDialog(this,
+                    s.t("හිඟ ණය ඇති ගැනුම්කරුවන් නොමැත.", "No customers with an outstanding balance."));
             return;
         }
-        JComboBox<CustomerOption> cb = new JComboBox<>();
-        for (Customer c : debtors) {
-            cb.addItem(new CustomerOption(c, c.displayLabel() + " — Due: Rs. " + UiTheme.money(c.outstandingBalance)));
-        }
-        JTextField amtF = new JTextField(String.format("%.2f", debtors.get(0).outstandingBalance));
-        JTextField notesF = new JTextField();
-        cb.addActionListener(e -> {
-            CustomerOption opt = (CustomerOption) cb.getSelectedItem();
-            if (opt != null && opt.customer != null) {
-                amtF.setText(String.format("%.2f", opt.customer.outstandingBalance));
+        allDebtors.sort((a, b) -> Double.compare(b.outstandingBalance, a.outstandingBalance));
+
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
+                s.t("ණය පියවීම — ණය ඇති ගැනුම්කරුවන්", "Settle Credit — Outstanding Customers"),
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(680, 500);
+        dlg.setLocationRelativeTo(this);
+        JPanel root = new JPanel(new BorderLayout(10, 10));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        JPanel top = new JPanel(new BorderLayout(8, 6));
+        top.setOpaque(false);
+        JLabel hdr = new JLabel(s.t("හිඟ ණය ඇති ගැනුම්කරුවන් පමණි", "Customers With Outstanding Balance Only")
+                + " (" + allDebtors.size() + ")");
+        hdr.setFont(UiTheme.uiFont(Font.BOLD, 15));
+        hdr.setForeground(UiTheme.text(dark));
+        JTextField searchF = new JTextField();
+        UiTheme.styleField(searchF, dark);
+        searchF.setToolTipText(s.t("ගැනුම්කරු සොයන්න...", "Search outstanding customers..."));
+        top.add(hdr, BorderLayout.NORTH);
+        top.add(searchF, BorderLayout.CENTER);
+        root.add(top, BorderLayout.NORTH);
+
+        String[] cols = {"Customer", "Shop", "Phone", "Outstanding (Rs.)"};
+        DefaultTableModel tm = new DefaultTableModel(cols, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        List<Customer> shown = new ArrayList<>();
+        JTable tbl = new JTable(tm);
+        UiTheme.styleTable(tbl, dark, 3);
+        tbl.setRowHeight(32);
+        tbl.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+
+        JLabel selCustLbl = new JLabel("");
+        selCustLbl.setFont(UiTheme.uiFont(Font.BOLD, 13));
+        selCustLbl.setForeground(UiTheme.ACCENT_AMBER);
+        JTextField amtF = new JTextField(); UiTheme.styleField(amtF, dark);
+        JTextField notesF = new JTextField(); UiTheme.styleField(notesF, dark);
+
+        Runnable syncSelected = () -> {
+            int row = tbl.getSelectedRow();
+            if (row >= 0 && row < shown.size()) {
+                Customer c = shown.get(row);
+                selCustLbl.setText(c.displayLabel() + "  •  Due: Rs. " + UiTheme.money(c.outstandingBalance));
+                amtF.setText(String.format("%.2f", c.outstandingBalance));
+            } else {
+                selCustLbl.setText(s.t("කරුණාකර ගැනුම්කරුවෙකු තෝරන්න", "Select a customer from the list above"));
+                amtF.setText("");
             }
+        };
+
+        Runnable reload = () -> {
+            tm.setRowCount(0);
+            shown.clear();
+            String q = searchF.getText().trim().toLowerCase();
+            for (Customer c : allDebtors) {
+                if (!q.isEmpty()
+                        && !c.name.toLowerCase().contains(q)
+                        && !c.shopName.toLowerCase().contains(q)
+                        && !c.phone.toLowerCase().contains(q)) {
+                    continue;
+                }
+                shown.add(c);
+                tm.addRow(new Object[]{c.name, c.shopName, c.phone, UiTheme.money(c.outstandingBalance)});
+            }
+            if (!shown.isEmpty()) {
+                tbl.setRowSelectionInterval(0, 0);
+            }
+            syncSelected.run();
+        };
+        searchF.getDocument().addDocumentListener(simpleDocListener(reload));
+        tbl.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) syncSelected.run();
         });
+        reload.run();
 
-        JPanel form = new JPanel(new GridLayout(6, 1, 4, 6));
-        form.add(new JLabel("Customer")); form.add(cb);
-        form.add(new JLabel("Paid Amount (Rs.)")); form.add(amtF);
-        form.add(new JLabel("Notes")); form.add(notesF);
+        root.add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
 
-        if (UiTheme.showThemedFormDialog(this, s.settleCredit(), form, dark, s.save(), s.cancel())) {
-            CustomerOption opt = (CustomerOption) cb.getSelectedItem();
+        JPanel south = UiTheme.cardPanel(dark);
+        south.setLayout(new BoxLayout(south, BoxLayout.Y_AXIS));
+        selCustLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        south.add(selCustLbl);
+        south.add(Box.createVerticalStrut(8));
+
+        JPanel fields = new JPanel(new GridLayout(1, 2, 10, 0));
+        fields.setOpaque(false);
+        fields.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel amtBox = new JPanel(new BorderLayout(0, 4)); amtBox.setOpaque(false);
+        amtBox.add(lbl(s.t("ගෙවන මුදල (Rs.)", "Paid Amount (Rs.)"), dark), BorderLayout.NORTH);
+        amtBox.add(amtF, BorderLayout.CENTER);
+        JPanel noteBox = new JPanel(new BorderLayout(0, 4)); noteBox.setOpaque(false);
+        noteBox.add(lbl(s.t("සටහන් (Notes)", "Notes"), dark), BorderLayout.NORTH);
+        noteBox.add(notesF, BorderLayout.CENTER);
+        fields.add(amtBox);
+        fields.add(noteBox);
+        south.add(fields);
+        south.add(Box.createVerticalStrut(10));
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        btns.setOpaque(false);
+        btns.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JButton cancelBtn = UiTheme.secondaryButton(s.cancel(), dark);
+        cancelBtn.addActionListener(e -> dlg.dispose());
+        JButton settleBtn = UiTheme.primaryButton(s.t("ගෙවීම තහවුරු කරන්න", "Settle & Preview Receipt"));
+        settleBtn.addActionListener(e -> {
+            int row = tbl.getSelectedRow();
+            if (row < 0 || row >= shown.size()) return;
+            Customer chosen = shown.get(row);
             double amt = parseDouble(amtF.getText());
-            if (opt != null && opt.customer != null && amt > 0) {
-                CreditPayment cp = store.recordCreditPayment(opt.customer, amt, notesF.getText().trim());
-                ReceiptPrinter.showPreviewDialog(this, store,
-                        ReceiptPrinter.renderCreditPaymentReceipt(cp, store.settings, s), cp.receiptNo);
-            }
-        }
+            if (amt <= 0) return;
+            CreditPayment cp = store.recordCreditPayment(chosen, amt, notesF.getText().trim());
+            dlg.dispose();
+            ReceiptPrinter.showPreviewDialog(this, store,
+                    ReceiptPrinter.renderCreditPaymentReceipt(cp, store.settings, s), cp.receiptNo);
+        });
+        btns.add(cancelBtn);
+        btns.add(settleBtn);
+        south.add(btns);
+
+        root.add(south, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
     }
 
     private static JLabel lbl(String text, boolean dark) {

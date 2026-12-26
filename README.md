@@ -1,22 +1,23 @@
-# 🥭 Fruit Wholesale POS — Windows Desktop Edition (`v1.2.4`)
+# 🥭 Fruit Wholesale POS — Windows Desktop Edition (`v1.2.5`)
 
-![Version](https://img.shields.io/badge/version-1.2.4-1B7F4B)
+![Version](https://img.shields.io/badge/version-1.2.5-1B7F4B)
 ![Platform](https://img.shields.io/badge/platform-Windows%20EXE%20%7C%20JAR-0078D6)
 ![Java](https://img.shields.io/badge/Java-17%2B-ED8B00)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
 ![License](https://img.shields.io/badge/license-Proprietary%20(All%20Rights%20Reserved)-red)
 
-Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Wholesale POS (`v1.2.4`)** packaged as both a **native Windows `.exe`** (no Java installation required) and a portable **`.jar`**. Built with full **Sinhala & English** UI, **Simple & Classic POS Billing modes**, **USB RAW ESC/POS, Wi-Fi ESC/POS & Windows printing**, **Firebase Cloud Sync & Cross-Device Sync with Android POS**, and **asymmetric ECDSA P-256 offline licensing**.
+Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Wholesale POS (`v1.2.5`)** packaged as both a **native Windows `.exe`** (with seamless in-place upgrades and no Java installation required) and a portable **`.jar`**. Built with full **Sinhala & English** UI, **Simple & Classic POS Billing modes**, **USB RAW ESC/POS, Wi-Fi ESC/POS & Windows printing**, **Firebase Cloud Sync & Cross-Device Sync with Android POS**, and **asymmetric ECDSA P-256 offline licensing**.
 
 ---
 
 ## ✨ Key Features
 
-- **Dashboard, Live Recent Bills & Safe Exit (`v1.2.3`)**: Clickable KPI cards with history popups, customizable Quick Actions (with direct **Other Payments** popup launch), sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`), automatic settled-credit reconciliation, automatic removal of returned bills, and **Exit Confirmation** with **Backup Before Exit**.
+- **Dashboard, Live Recent Bills & Multi-Target Exit Backup (`v1.2.5`)**: Clickable KPI cards with history popups, responsive auto-wrapping Quick Actions (with direct **Other Payments** & **Settle Credit** windows), sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`), automatic settled-credit reconciliation, automatic removal of returned bills, and **Exit Confirmation → Backup & Exit** opening a dedicated window with **Backup to Drive**, **Backup to Local**, and **Sync Firebase**.
 - **POS Billing (`Simple Mode` & `Classic Mode`) & Returns**:
-  - **Simple Mode POS Billing (`v1.2.2` – `v1.2.3`)**: Switchable toggle in POS Billing featuring **Auto-Select Single Stock**, a **Select Batch** popup (**Vendor Tiles → Fruit Type Tiles**, auto-selecting when a vendor has 1 stock type), **Price By** defaulting to **Per KG**, an **Additional Charges** popup (Labor Fee, **Other Charge**, Discount), and a **Pay Now** popup with **4 Payment Mode Tiles** (`Cash`, `Bank` *[Full Access]*, `Credit`, `Partial`) + **Select Customer**.
+  - **3-Button Quick Bar (`v1.2.5`)**: **Other Payments** (**Vendors Labor Charge** [vendors with stocks only, auto-added to Vendor Settlement] & **Others**), **Non-Stock Bills** (with **History**, **Select Date**, Reprint & **Remove from History**), and **Settle Credit** (dedicated searchable window showing **only customers with an outstanding balance**).
+  - **Simple Mode POS Billing (`v1.2.2` – `v1.2.5`)**: Switchable toggle in POS Billing featuring **Auto-Select Single Stock**, a **Select Batch** popup (**Vendor Tiles → Fruit Type Tiles**, auto-selecting when a vendor has 1 stock type), **Price By** defaulting to **Per KG**, an **Additional Charges** popup (Labor Fee, **Other Charge**, Discount), and a **Pay Now** popup with **4 Payment Mode Tiles** (`Cash`, `Bank` *[Full Access]*, `Credit`, `Partial`) + **Select Customer**.
   - **Quick Add Customer (`+ Add New`)**: Add either a **Temporary Customer** (for this bill only) or a **Permanent Customer** right inside POS Billing.
-  - KG & Boxes/Crates billing, **Discount (Rs.)**, Additional Charges *(Full Access)*, **Cheque Credit 2-Bill Print** *(Full Access — Customer Copy + Shop Copy with Signature Space)*, optional **Previous Credit Balance on Bill**, **Non-Stock Bills with History** (replaces Settle Credit in POS Billing; includes **Select Date** filter, Reprint & **Remove from History**), inline **Other Payments** (**Vendors Labor Charge** [vendors with stocks only, auto-added to Vendor Settlement] & **Others**), and KG/Box Returns.
+  - KG & Boxes/Crates billing, **Discount (Rs.)**, Additional Charges *(Full Access)*, **Cheque Credit 2-Bill Print** *(Full Access — Customer Copy + Shop Copy with Signature Space)*, optional **Previous Credit Balance on Bill**, and KG/Box Returns.
 - **Desktop Notifications (`v1.2.2`)**:
   - Native Windows system-tray notification whenever a bill is released.
   - Startup reminder notification & alert dialog when a Full Access license is expiring within **≤ 3 days**.
@@ -40,12 +41,12 @@ Self-contained, **zero-dependency** pure Java 17 desktop edition of **Fruit Whol
 
 ## 🚀 Quick Run
 
-- **Native Windows EXE (Recommended — No Java Required):**
-  Run `FruitWholesalePOS-1.2.4.exe` (installer) or extract `FruitWholesalePOS-v1.2.4-Windows-Portable-EXE.zip` and launch **`FruitWholesalePOS.exe`**.
+- **Native Windows EXE (Recommended — No Java Required, Supports In-Place Updates):**
+  Run `FruitWholesalePOS-1.2.5.exe` (installer) or extract `FruitWholesalePOS-v1.2.5-Windows-Portable-EXE.zip` and launch **`FruitWholesalePOS.exe`**.
 - **Portable JAR (Requires Java 17+):**
   Double-click **`Run-POS.bat`** or run:
   ```powershell
-  java -Dfile.encoding=UTF-8 -jar FruitWholesalePOS-v1.2.4.jar
+  java -Dfile.encoding=UTF-8 -jar FruitWholesalePOS-v1.2.5.jar
   ```
 
 Data is stored locally in `%USERPROFILE%\.fruit_wholesale_pos\pos_data.json`.

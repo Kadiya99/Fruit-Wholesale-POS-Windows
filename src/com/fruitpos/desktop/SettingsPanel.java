@@ -140,7 +140,7 @@ public final class SettingsPanel extends JPanel {
                 Color c = UiTheme.parseHexColor(preset[0], UiTheme.PRIMARY);
                 boolean active = preset[0].equalsIgnoreCase(cfg.themeColorHex);
                 JButton sw = new UiTheme.RoundedButton(
-                        active ? "✓ " + preset[1] : preset[1], c, c.darker(), Color.WHITE,
+                        active ? "[ON] " + preset[1] : preset[1], c, c.darker(), Color.WHITE,
                         active ? UiTheme.text(dark) : null, -1);
                 sw.setFont(UiTheme.uiFont(Font.BOLD, 11));
                 sw.setBorder(new EmptyBorder(5, 10, 5, 10));
@@ -748,7 +748,7 @@ public final class SettingsPanel extends JPanel {
             crossTop.setAlignmentX(Component.LEFT_ALIGNMENT);
             crossTop.add(sectionHeader("Cross-Device Sync (Same Phone Number)", dark), BorderLayout.WEST);
             JLabel rolePill = cfg.isMainDevice
-                    ? UiTheme.pillBadge("★ MAIN DEVICE", dark ? new Color(0x1B, 0x3A, 0x29) : UiTheme.PRIMARY_SOFT, UiTheme.PRIMARY)
+                    ? UiTheme.pillBadge("MAIN DEVICE", dark ? new Color(0x1B, 0x3A, 0x29) : UiTheme.PRIMARY_SOFT, UiTheme.PRIMARY)
                     : UiTheme.pillBadge("LINKED DEVICE", new Color(0xDB, 0xEA, 0xFE), new Color(0x1E, 0x40, 0xAF));
             crossTop.add(rolePill, BorderLayout.EAST);
 
@@ -761,7 +761,7 @@ public final class SettingsPanel extends JPanel {
                     FirebaseSyncService.LinkedDeviceInfo ld = roomInfo.linkedDevices.get(i);
                     if (i > 0) devSummary.append(", ");
                     devSummary.append(ld.platform.toUpperCase());
-                    if (ld.isMain) devSummary.append(" ★");
+                    if (ld.isMain) devSummary.append(" [MAIN]");
                 }
             }
             if (!cfg.lastCrossDeviceSyncAt.isEmpty()) {

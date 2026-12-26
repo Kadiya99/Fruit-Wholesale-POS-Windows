@@ -67,10 +67,17 @@ public final class MainFrame extends JFrame {
         } catch (Exception ignored) {}
 
         posPanel = new PosBillingPanel(store);
-        dashboardPanel = new DashboardPanel(store, this::navigateTo, () -> {
-            navigateTo(1);
-            SwingUtilities.invokeLater(posPanel::openLaborPaymentDialog);
-        });
+        dashboardPanel = new DashboardPanel(
+                store,
+                this::navigateTo,
+                () -> {
+                    navigateTo(1);
+                    SwingUtilities.invokeLater(posPanel::openLaborPaymentDialog);
+                },
+                () -> {
+                    navigateTo(1);
+                    SwingUtilities.invokeLater(posPanel::openSettleCreditDialog);
+                });
         vendorsPanel = new VendorsPanel(store, this::refreshAll);
         customersPanel = new CustomersPanel(store);
         reportsPanel = new ReportsPanel(store, this::refreshAll);
@@ -404,12 +411,12 @@ public final class MainFrame extends JFrame {
         setTitle(store.settings.activeShopName() + " — " + s.appTitle() + " v" + Models.APP_VERSION);
         shopNameLabel.setText(store.settings.activeShopName());
         planStatusLabel.setText(store.isFullAccess()
-                ? "★ " + s.fullAccess() + " (" + store.license.daysRemaining + "d left)"
-                : "● " + s.freeTier() + " — Click to Upgrade");
+                ? "[PRO] " + s.fullAccess() + " (" + store.license.daysRemaining + "d left)"
+                : s.freeTier() + " — Click to Upgrade");
 
         // Update shop logo thumbnail in sidebar (custom logo or bundled app_logo.png)
         logoLabel.setIcon(null);
-        logoLabel.setText("● FRUIT POS");
+        logoLabel.setText("FRUIT POS");
         logoLabel.setFont(UiTheme.uiFont(Font.BOLD, 12));
         logoLabel.setForeground(new Color(0x86, 0xEF, 0xAC));
         boolean loadedCustom = false;
@@ -498,7 +505,7 @@ public final class MainFrame extends JFrame {
     private void confirmExit() {
         Strings s = store.strings();
         Object[] options = {
-            s.t("Backup කර පිටවන්න", "Backup Before Exit"),
+            s.t("Backup කර පිටවන්න", "Backup & Exit"),
             s.t("පිටවන්න", "Exit"),
             s.cancel()
         };
@@ -516,35 +523,189 @@ public final class MainFrame extends JFrame {
                 options[0]
         );
         if (choice == 0) {
-            // Backup Before Exit
-            JFileChooser fc = new JFileChooser();
-            String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-            fc.setSelectedFile(new File("fruit_pos_backup_" + stamp + ".json"));
-            if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
-                try {
-                    store.exportBackupToFile(fc.getSelectedFile().toPath());
-                    JOptionPane.showMessageDialog(
-                            this,
-                            s.t("Backup සාර්ථකව සුරකින ලදී:\n", "Backup saved successfully:\n")
-                                    + fc.getSelectedFile().getAbsolutePath(),
-                            s.t("Backup සම්පූර්ණයි", "Backup Complete"),
-                            JOptionPane.INFORMATION_MESSAGE
-                    );
-                    dispose();
-                    System.exit(0);
-                } catch (Exception ex) {
-                    JOptionPane.showMessageDialog(
-                            this,
-                            s.t("Backup අසාර්ථකයි: ", "Backup failed: ") + ex.getMessage(),
-                            "Error",
-                            JOptionPane.ERROR_MESSAGE
-                    );
-                }
-            }
+            openBackupBeforeExitDialog();
         } else if (choice == 1) {
             dispose();
             System.exit(0);
         }
+    }
+
+    private void openBackupBeforeExitDialog() {
+        Strings s = store.strings();
+        boolean dark = store.settings.darkMode;
+        JDialog dlg = new JDialog(this,
+                s.t("පිටවීමට පෙර Backup කරන්න", "Backup Before Exit"),
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(480, 360);
+        dlg.setLocationRelativeTo(this);
+
+        JPanel root = new JPanel(new BorderLayout(10, 12));
+        root.setBackground(UiTheme.bg(dark));
+        root.setBorder(new EmptyBorder(16, 18, 14, 18));
+
+        JPanel header = new JPanel();
+        header.setOpaque(false);
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+        JLabel titleLbl = new JLabel(s.t("පිටවීමට පෙර Backup ක්‍රමය තෝරන්න", "Choose Backup Option Before Exiting"));
+        titleLbl.setFont(UiTheme.uiFont(Font.BOLD, 16));
+        titleLbl.setForeground(UiTheme.text(dark));
+        JLabel statusLbl = new JLabel(s.t(
+                "Google Drive, Local හෝ Firebase වෙත Backup කර පසුව පිටවන්න.",
+                "Back up to Google Drive, Local PC, or Firebase Cloud, then exit safely."));
+        statusLbl.setFont(UiTheme.uiFont(Font.PLAIN, 12));
+        statusLbl.setForeground(UiTheme.muted(dark));
+        header.add(titleLbl);
+        header.add(Box.createVerticalStrut(4));
+        header.add(statusLbl);
+        root.add(header, BorderLayout.NORTH);
+
+        JPanel btnGrid = new JPanel(new GridLayout(3, 1, 0, 10));
+        btnGrid.setOpaque(false);
+
+        JButton driveBtn = UiTheme.accentButton(
+                s.t("Google Drive වෙත Backup (Backup to Drive)", "Backup to Drive"),
+                UiTheme.ACCENT_BLUE);
+        driveBtn.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        driveBtn.addActionListener(e -> {
+            String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+            String fileName = "fruit_pos_backup_" + stamp + ".json";
+            // Auto-detect Google Drive for Desktop synced folder if available
+            File[] driveCandidates = {
+                new File("G:\\My Drive"),
+                new File(System.getProperty("user.home"), "Google Drive"),
+                new File(System.getProperty("user.home"), "My Drive")
+            };
+            File driveRoot = null;
+            for (File c : driveCandidates) {
+                if (c.exists() && c.isDirectory()) { driveRoot = c; break; }
+            }
+            try {
+                if (driveRoot != null) {
+                    File folder = new File(driveRoot, "Fruit Wholesale POS Backups");
+                    if (!folder.exists()) folder.mkdirs();
+                    File target = new File(folder, fileName);
+                    store.exportBackupToFile(target.toPath());
+                    statusLbl.setForeground(UiTheme.PRIMARY);
+                    statusLbl.setText("Saved to Google Drive folder: " + target.getName());
+                    JOptionPane.showMessageDialog(dlg,
+                            s.t("Google Drive ෆෝල්ඩරයට Backup සුරකින ලදී:\n", "Backup saved to Google Drive folder:\n")
+                                    + target.getAbsolutePath());
+                } else {
+                    File backupDir = store.dataDir.resolve("backups").toFile();
+                    if (!backupDir.exists()) backupDir.mkdirs();
+                    File target = new File(backupDir, fileName);
+                    store.exportBackupToFile(target.toPath());
+                    statusLbl.setForeground(UiTheme.PRIMARY);
+                    statusLbl.setText("Backup exported: " + target.getName());
+                    int openWeb = JOptionPane.showConfirmDialog(dlg,
+                            s.t("Backup ගොනුව සාදන ලදී:\n", "Backup file created at:\n")
+                                    + target.getAbsolutePath()
+                                    + s.t("\n\nGoogle Drive වෙබ් අඩවිය සහ ගොනු ෆෝල්ඩරය විවෘත කරන්නද?",
+                                          "\n\nOpen Google Drive in browser and open the backup folder to upload?"),
+                            "Backup to Drive", JOptionPane.YES_NO_OPTION);
+                    if (openWeb == JOptionPane.YES_OPTION && Desktop.isDesktopSupported()) {
+                        Desktop.getDesktop().open(backupDir);
+                        Desktop.getDesktop().browse(new java.net.URI("https://drive.google.com/drive/my-drive"));
+                    }
+                }
+            } catch (Exception ex) {
+                statusLbl.setForeground(UiTheme.ACCENT_RED);
+                statusLbl.setText("Drive backup error: " + ex.getMessage());
+                JOptionPane.showMessageDialog(dlg, "Backup to Drive failed: " + ex.getMessage(),
+                        "Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        JButton localBtn = UiTheme.primaryButton(
+                s.t("පරිගණකයට Backup (Backup to Local)", "Backup to Local"));
+        localBtn.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        localBtn.addActionListener(e -> {
+            JFileChooser fc = new JFileChooser();
+            String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+            fc.setSelectedFile(new File("fruit_pos_backup_" + stamp + ".json"));
+            if (fc.showSaveDialog(dlg) == JFileChooser.APPROVE_OPTION) {
+                try {
+                    store.exportBackupToFile(fc.getSelectedFile().toPath());
+                    statusLbl.setForeground(UiTheme.PRIMARY);
+                    statusLbl.setText("Local backup saved: " + fc.getSelectedFile().getName());
+                    JOptionPane.showMessageDialog(dlg,
+                            s.t("Backup සාර්ථකව සුරකින ලදී:\n", "Backup saved successfully:\n")
+                                    + fc.getSelectedFile().getAbsolutePath());
+                } catch (Exception ex) {
+                    statusLbl.setForeground(UiTheme.ACCENT_RED);
+                    statusLbl.setText("Local backup failed: " + ex.getMessage());
+                    JOptionPane.showMessageDialog(dlg, "Local backup failed: " + ex.getMessage(),
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        });
+
+        JButton fbBtn = UiTheme.accentButton(
+                (store.isFreeTier() ? "[Pro] " : "") + s.t("Firebase වෙත Sync (Sync Firebase)", "Sync Firebase"),
+                UiTheme.ACCENT_INDIGO);
+        fbBtn.setFont(UiTheme.uiFont(Font.BOLD, 14));
+        fbBtn.addActionListener(e -> {
+            if (store.isFreeTier()) {
+                UiTheme.showFullAccessRequired(dlg, store, "Firebase Cloud Sync", this::refreshAll);
+                return;
+            }
+            if (!store.firebase.isSignedIn()) {
+                JOptionPane.showMessageDialog(dlg,
+                        s.t("Firebase Sync සඳහා පළමුව Settings තුළින් Firebase වෙත Sign-In වන්න.",
+                            "Please sign in to Firebase under Settings first to use Sync Firebase."));
+                return;
+            }
+            fbBtn.setEnabled(false);
+            statusLbl.setForeground(UiTheme.ACCENT_BLUE);
+            statusLbl.setText(s.t("Firebase වෙත Sync වෙමින් පවතී...", "Syncing to Firebase Cloud..."));
+            new SwingWorker<String, Void>() {
+                @Override protected String doInBackground() throws Exception {
+                    String ts = store.firebase.syncToFirebase(store);
+                    if (store.settings.crossDeviceSyncEnabled) {
+                        try { store.firebase.pushCrossDeviceSnapshot(store, store.settings.isMainDevice); } catch (Exception ignored) {}
+                    }
+                    return ts;
+                }
+                @Override protected void done() {
+                    fbBtn.setEnabled(true);
+                    try {
+                        String ts = get();
+                        statusLbl.setForeground(UiTheme.PRIMARY);
+                        statusLbl.setText("Firebase synced: " + ts);
+                        JOptionPane.showMessageDialog(dlg,
+                                s.t("Firebase Sync සම්පූර්ණයි!\n", "Synced to Firebase successfully!\n") + ts);
+                    } catch (Exception ex) {
+                        Throwable c = ex.getCause() != null ? ex.getCause() : ex;
+                        statusLbl.setForeground(UiTheme.ACCENT_RED);
+                        statusLbl.setText("Firebase sync failed: " + c.getMessage());
+                        JOptionPane.showMessageDialog(dlg, "Firebase sync failed: " + c.getMessage(),
+                                "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+
+        btnGrid.add(driveBtn);
+        btnGrid.add(localBtn);
+        btnGrid.add(fbBtn);
+        root.add(btnGrid, BorderLayout.CENTER);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        foot.setOpaque(false);
+        JButton cancelBtn = UiTheme.secondaryButton(s.cancel(), dark);
+        cancelBtn.addActionListener(e -> dlg.dispose());
+        JButton exitNowBtn = UiTheme.dangerButton(s.t("දැන් පිටවන්න", "Exit App Now"));
+        exitNowBtn.addActionListener(e -> {
+            dlg.dispose();
+            dispose();
+            System.exit(0);
+        });
+        foot.add(cancelBtn);
+        foot.add(exitNowBtn);
+        root.add(foot, BorderLayout.SOUTH);
+
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
     }
 
     public static void main(String[] args) {

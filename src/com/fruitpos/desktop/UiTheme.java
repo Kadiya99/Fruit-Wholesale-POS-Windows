@@ -319,20 +319,25 @@ public final class UiTheme {
         cb.setUI(new BasicComboBoxUI() {
             @Override
             protected JButton createArrowButton() {
-                JButton btn = new JButton("\u25BE") {
+                JButton btn = new JButton() {
                     @Override
                     protected void paintComponent(Graphics g) {
                         Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                         g2.setColor(inputBg(dark));
                         g2.fillRect(0, 0, getWidth(), getHeight());
+                        int cx = getWidth() / 2;
+                        int cy = getHeight() / 2;
+                        int[] xs = {cx - 4, cx + 4, cx};
+                        int[] ys = {cy - 2, cy - 2, cy + 3};
+                        g2.setColor(muted(dark));
+                        g2.fillPolygon(xs, ys, 3);
                         g2.dispose();
-                        super.paintComponent(g);
                     }
                 };
-                btn.setFont(uiFont(Font.BOLD, 12));
-                btn.setForeground(muted(dark));
+                btn.setPreferredSize(new Dimension(24, 24));
                 btn.setBackground(inputBg(dark));
-                btn.setBorder(new EmptyBorder(0, 6, 0, 8));
+                btn.setBorder(new EmptyBorder(0, 4, 0, 6));
                 btn.setFocusPainted(false);
                 btn.setContentAreaFilled(false);
                 btn.setOpaque(false);
@@ -716,6 +721,71 @@ public final class UiTheme {
             PhoneSignInDialog dlg = new PhoneSignInDialog(owner, store, true);
             dlg.setVisible(true);
             if (onActivated != null) onActivated.run();
+        }
+    }
+
+    /**
+     * FlowLayout subclass that computes true wrapped multi-row preferred height
+     * based on the parent container width, preventing button clipping inside BoxLayout / BorderLayout.
+     */
+    public static final class WrapLayout extends FlowLayout {
+        public WrapLayout(int align, int hgap, int vgap) {
+            super(align, hgap, vgap);
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            return layoutSize(target, true);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container target) {
+            Dimension min = layoutSize(target, false);
+            min.width -= (getHgap() + 1);
+            return min;
+        }
+
+        private Dimension layoutSize(Container target, boolean preferred) {
+            synchronized (target.getTreeLock()) {
+                int targetWidth = target.getSize().width;
+                Container container = target;
+                while (targetWidth == 0 && container.getParent() != null) {
+                    container = container.getParent();
+                    targetWidth = container.getSize().width;
+                }
+                if (targetWidth <= 0) targetWidth = 780;
+
+                int hgap = getHgap();
+                int vgap = getVgap();
+                Insets insets = target.getInsets();
+                int maxWidth = Math.max(120, targetWidth - (insets.left + insets.right + hgap * 2));
+
+                Dimension dim = new Dimension(0, 0);
+                int rowWidth = 0;
+                int rowHeight = 0;
+                int nmembers = target.getComponentCount();
+                for (int i = 0; i < nmembers; i++) {
+                    Component m = target.getComponent(i);
+                    if (!m.isVisible()) continue;
+                    Dimension d = preferred ? m.getPreferredSize() : m.getMinimumSize();
+                    if (rowWidth + d.width > maxWidth && rowWidth > 0) {
+                        dim.width = Math.max(dim.width, rowWidth);
+                        if (dim.height > 0) dim.height += vgap;
+                        dim.height += rowHeight;
+                        rowWidth = 0;
+                        rowHeight = 0;
+                    }
+                    if (rowWidth != 0) rowWidth += hgap;
+                    rowWidth += d.width;
+                    rowHeight = Math.max(rowHeight, d.height);
+                }
+                dim.width = Math.max(dim.width, rowWidth);
+                if (dim.height > 0) dim.height += vgap;
+                dim.height += rowHeight;
+                dim.width += insets.left + insets.right + hgap * 2;
+                dim.height += insets.top + insets.bottom + vgap * 2;
+                return dim;
+            }
         }
     }
 

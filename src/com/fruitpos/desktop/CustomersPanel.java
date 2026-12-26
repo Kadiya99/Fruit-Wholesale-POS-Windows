@@ -126,15 +126,15 @@ public final class CustomersPanel extends JPanel {
         });
         add(UiTheme.styledScroll(tbl, dark), BorderLayout.CENTER);
 
-        JPanel foot = new JPanel(new BorderLayout());
+        JPanel foot = new JPanel(new BorderLayout(0, 6));
         foot.setOpaque(false);
         JLabel tip = new JLabel(s.t("ගෙවීම් ඉතිහාසය බැලීමට පේළිය මත දෙවරක් ක්ලික් කරන්න",
                 "Tip: Double-click any customer row to view Payment History"));
         tip.setFont(UiTheme.uiFont(Font.PLAIN, 12));
         tip.setForeground(UiTheme.muted(dark));
-        foot.add(tip, BorderLayout.WEST);
+        foot.add(tip, BorderLayout.NORTH);
 
-        JPanel footBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        JPanel footBtns = new JPanel(new UiTheme.WrapLayout(FlowLayout.RIGHT, 8, 4));
         footBtns.setOpaque(false);
         JButton editBtn = UiTheme.secondaryButton("Edit", dark);
         editBtn.addActionListener(e -> {
@@ -192,7 +192,7 @@ public final class CustomersPanel extends JPanel {
         footBtns.add(addOldCreditBtn);
         footBtns.add(histBtn);
         footBtns.add(settleBtn);
-        foot.add(footBtns, BorderLayout.EAST);
+        foot.add(footBtns, BorderLayout.CENTER);
         add(foot, BorderLayout.SOUTH);
 
         revalidate();

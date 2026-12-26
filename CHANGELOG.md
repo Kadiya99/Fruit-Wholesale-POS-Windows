@@ -4,6 +4,28 @@ All notable changes to **Fruit Wholesale POS (Windows Desktop Edition)** are doc
 
 ---
 
+## [v1.2.5] — 2026-12-26
+
+### ✨ New Features & Improvements
+- **POS Billing — 3-Button Action Bar (`Other Payments` / `Non-Stock Bills` / `Settle Credit`)**:
+  - Displays **Other Payments**, **Non-Stock Bills**, and **Settle Credit** cleanly in the POS Billing top bar with automatic multi-row wrapping.
+- **Settle Credit — Dedicated Outstanding Customers Window**:
+  - Clicking **Settle Credit** (in POS Billing or Dashboard Quick Actions) opens a searchable modal window displaying **only customers with an outstanding balance** along with inline Paid Amount, Notes, and Receipt Preview.
+- **Exit Confirmation → Multi-Target Backup Window (`Backup to Drive` / `Backup to Local` / `Sync Firebase`)**:
+  - Clicking **Backup & Exit** opens a dedicated **Backup Before Exit** window with **Backup to Drive** (auto-detects Google Drive Desktop folder or exports + opens Google Drive), **Backup to Local**, and **Sync Firebase** buttons.
+- **Windows `.exe` Installer In-Place Update Fix (`--win-upgrade-uuid`)**:
+  - Configured a permanent Windows Installer Upgrade UUID in `jpackage` so updating via future `.exe` installers upgrades seamlessly in-place instead of reporting *"folder already exists"* (while keeping `%USERPROFILE%\.fruit_wholesale_pos` shop data safe).
+
+### 🐛 UI & Cloud Sync Fixes
+- **Fixed Dashboard Quick Actions Misalignment / Clipping**: Replaced standard `FlowLayout` with a custom width-aware `WrapLayout` inside `BorderLayout` so all Quick Action rows align cleanly and never clip.
+- **Fixed Dashboard Recent Bills Header Overlap**: Separated the `Recent Bills` title above the filter/search controls so `"Today Full"` never overlaps the title.
+- **Fixed Customers Tab Tip Overlapping Footer Buttons**: Stacked the double-click Tip cleanly above the wrapped action buttons (`Edit`, `Remove`, `+ Add Old Credit`, `Credit Ledger`, `Settle Credit`).
+- **Eliminated Missing-Glyph Boxes (`□`)**: Replaced unsupported Unicode glyphs (`★`, `●`, `↑`, `↓`, `▾`, `✓`, `⚡`) with crisp vector dropdown arrows and universal labels across Windows dark/light/AMOLED themes.
+- **Non-Stock Bills Cloud Sync**: Added `non_stock_bills` to `FirebaseSyncService.TABLES` so Non-Stock Bills History syncs across Firebase & Cross-Device Sync.
+- **Updated `SECURITY.md` & `README.md`** to `v1.2.5`.
+
+---
+
 ## [v1.2.4] — 2026-12-22
 
 ### ✨ New Features & Improvements

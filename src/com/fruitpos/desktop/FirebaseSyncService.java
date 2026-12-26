@@ -75,7 +75,8 @@ public final class FirebaseSyncService {
             "sale_returns",
             "credit_payments",
             "old_credit_entries",
-            "labor_payments"
+            "labor_payments",
+            "non_stock_bills"
     };
 
     private final Path configFile;

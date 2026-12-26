@@ -23,7 +23,8 @@ public final class PosDesktopTest {
         testV122Features();
         testV123Features();
         testV124Features();
-        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (10/10)!");
+        testV125Features();
+        System.out.println("ALL WINDOWS POS JAR TESTS PASSED (11/11)!");
     }
 
     private static void testOfflineLicenseMatchesAndroidAndPosLicense() {
@@ -615,7 +616,6 @@ public final class PosDesktopTest {
     }
 
     private static void testV124Features() throws Exception {
-        assertTrue("1.2.4".equals(Models.APP_VERSION), "Expected APP_VERSION 1.2.4, got " + Models.APP_VERSION);
         assertTrue(AppUpdateService.compareVersions("1.2.4", "1.2.3") > 0, "1.2.4 must be newer than 1.2.3");
 
         Path tmp = Files.createTempDirectory("fruit_pos_v124_test_");
@@ -687,6 +687,21 @@ public final class PosDesktopTest {
         // Cash in Hand = 500 + 5000 = 5500 (Bank settlement 4500 NOT deducted from Cash in Hand!)
         assertTrue(Math.abs(afterBankSettle.totalCashInHand() - 5500.0) < 0.01,
                 "Bank settlement must NOT deduct from Cash in Hand (expected 5500, got " + afterBankSettle.totalCashInHand() + ")");
+    }
+
+    private static void testV125Features() throws Exception {
+        assertTrue("1.2.5".equals(Models.APP_VERSION), "Expected APP_VERSION 1.2.5, got " + Models.APP_VERSION);
+        assertTrue(AppUpdateService.compareVersions("1.2.5", "1.2.4") > 0, "1.2.5 must be newer than 1.2.4");
+
+        // Verify WrapLayout computes multi-row height properly when constrained in width
+        javax.swing.JPanel wrapPanel = new javax.swing.JPanel(new UiTheme.WrapLayout(java.awt.FlowLayout.LEFT, 8, 8));
+        wrapPanel.setSize(300, 100);
+        for (int i = 0; i < 6; i++) {
+            javax.swing.JButton b = UiTheme.secondaryButton("Quick Action " + i, true);
+            wrapPanel.add(b);
+        }
+        java.awt.Dimension pref = wrapPanel.getPreferredSize();
+        assertTrue(pref.height > 70, "WrapLayout must expand vertically across multiple rows, got height=" + pref.height);
     }
 
     private static void assertTrue(boolean cond, String msg) {

@@ -20,6 +20,7 @@ public final class DashboardPanel extends JPanel {
     private final DataStore store;
     private final IntConsumer onNavigateTab;
     private final Runnable onOpenOtherPayments;
+    private final Runnable onOpenSettleCredit;
     private String billSearch = "";
     private String sortField = "date"; // date | name | invoice
     private boolean sortAsc = false;
@@ -38,13 +39,18 @@ public final class DashboardPanel extends JPanel {
     }
 
     public DashboardPanel(DataStore store, IntConsumer onNavigateTab) {
-        this(store, onNavigateTab, () -> onNavigateTab.accept(1));
+        this(store, onNavigateTab, () -> onNavigateTab.accept(1), () -> onNavigateTab.accept(3));
     }
 
     public DashboardPanel(DataStore store, IntConsumer onNavigateTab, Runnable onOpenOtherPayments) {
+        this(store, onNavigateTab, onOpenOtherPayments, () -> onNavigateTab.accept(3));
+    }
+
+    public DashboardPanel(DataStore store, IntConsumer onNavigateTab, Runnable onOpenOtherPayments, Runnable onOpenSettleCredit) {
         this.store = store;
         this.onNavigateTab = onNavigateTab;
         this.onOpenOtherPayments = onOpenOtherPayments != null ? onOpenOtherPayments : () -> onNavigateTab.accept(1);
+        this.onOpenSettleCredit = onOpenSettleCredit != null ? onOpenSettleCredit : () -> onNavigateTab.accept(3);
         setLayout(new BorderLayout(14, 14));
         setBorder(new EmptyBorder(16, 18, 16, 18));
         rebuild();
@@ -60,9 +66,8 @@ public final class DashboardPanel extends JPanel {
         int debtorCount = 0;
         for (Customer c : store.customers) if (c.outstandingBalance > 0.01) debtorCount++;
 
-        JPanel top = new JPanel();
+        JPanel top = new JPanel(new BorderLayout(0, 12));
         top.setOpaque(false);
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
 
         // 4 Elevated KPI Cards (clickable to view Brief History)
         JPanel kpiGrid = new JPanel(new GridLayout(1, 4, 14, 14));
@@ -79,12 +84,11 @@ public final class DashboardPanel extends JPanel {
         kpiGrid.add(kpiCard(s.totalOutstanding(), s.currency() + " " + UiTheme.money(store.getTotalCustomerOutstanding()),
                 debtorCount + " " + s.t("ණය ගැනුම්කරුවන් • ක්ලික් කරන්න", "credit customers • Click for history"),
                 UiTheme.ACCENT_AMBER, dark, () -> showKpiHistory("outstanding")));
-        top.add(kpiGrid);
-        top.add(Box.createVerticalStrut(14));
+        top.add(kpiGrid, BorderLayout.NORTH);
 
-        // Quick Actions Bar (customizable in Settings)
+        // Quick Actions Bar (customizable in Settings, true wrapped multi-row alignment)
         JPanel actionsCard = UiTheme.cardPanel(dark);
-        actionsCard.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        actionsCard.setLayout(new UiTheme.WrapLayout(FlowLayout.LEFT, 8, 8));
         List<String> qa = store.settings.quickActions;
         if (qa.contains("new_sale")) {
             JButton newBill = UiTheme.primaryButton("+ " + s.newSale() + " (F2)");
@@ -103,7 +107,7 @@ public final class DashboardPanel extends JPanel {
         }
         if (qa.contains("settle_credit")) {
             JButton settle = UiTheme.secondaryButton(s.settleCredit(), dark);
-            settle.addActionListener(e -> onNavigateTab.accept(3));
+            settle.addActionListener(e -> onOpenSettleCredit.run());
             actionsCard.add(settle);
         }
         if (qa.contains("other_payments")) {
@@ -166,7 +170,7 @@ public final class DashboardPanel extends JPanel {
             });
             actionsCard.add(syncBtn);
         }
-        top.add(actionsCard);
+        top.add(actionsCard, BorderLayout.CENTER);
 
         add(top, BorderLayout.NORTH);
 
@@ -210,7 +214,7 @@ public final class DashboardPanel extends JPanel {
                 ? filtered
                 : (filtered.size() > maxBills ? new ArrayList<>(filtered.subList(0, maxBills)) : filtered);
 
-        JPanel recHeader = new JPanel(new BorderLayout(10, 0));
+        JPanel recHeader = new JPanel(new BorderLayout(0, 6));
         recHeader.setOpaque(false);
         JLabel recTitle = new JLabel(showTodayFull
                 ? (s.recentBills() + " — " + s.t("අද සියලු බිල්පත්", "Today's Full Bills") + " (" + recent.size() + ")")
@@ -218,11 +222,11 @@ public final class DashboardPanel extends JPanel {
         recTitle.setFont(UiTheme.uiFont(Font.BOLD, 16));
         recTitle.setForeground(UiTheme.text(dark));
 
-        JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JPanel searchRow = new JPanel(new UiTheme.WrapLayout(FlowLayout.LEFT, 6, 4));
         searchRow.setOpaque(false);
 
         JButton todayToggleBtn = showTodayFull
-                ? UiTheme.primaryButton(s.t("අද සියල්ල ✓", "Today Full ✓"))
+                ? UiTheme.primaryButton(s.t("අද සියල්ල [ON]", "Today Full [ON]"))
                 : UiTheme.secondaryButton(s.t("අද සියල්ල", "Today Full"), dark);
         todayToggleBtn.addActionListener(e -> {
             if (store.settings.recentBillsLimit == 0) {
@@ -250,7 +254,7 @@ public final class DashboardPanel extends JPanel {
         });
 
         JButton orderBtn = UiTheme.secondaryButton(
-                sortAsc ? s.t("↑ ආරෝහණ", "↑ Asc") : s.t("↓ අවරෝහණ", "↓ Desc"), dark);
+                sortAsc ? s.t("ආරෝහණ (Asc)", "Asc (A-Z)") : s.t("අවරෝහණ (Desc)", "Desc (Z-A)"), dark);
         orderBtn.addActionListener(e -> { sortAsc = !sortAsc; rebuild(); });
 
         JTextField searchF = new JTextField(billSearch, 15);
@@ -263,8 +267,8 @@ public final class DashboardPanel extends JPanel {
         searchRow.add(searchF);
         searchRow.add(findB);
 
-        recHeader.add(recTitle, BorderLayout.WEST);
-        recHeader.add(searchRow, BorderLayout.EAST);
+        recHeader.add(recTitle, BorderLayout.NORTH);
+        recHeader.add(searchRow, BorderLayout.CENTER);
         recentCard.add(recHeader, BorderLayout.NORTH);
 
         String[] cols = {"Invoice", "Customer", "Date / Time", "Mode", "Total (Rs.)", "Status / Due"};
@@ -313,13 +317,13 @@ public final class DashboardPanel extends JPanel {
         });
         recentCard.add(UiTheme.styledScroll(table, dark), BorderLayout.CENTER);
 
-        JPanel recFooter = new JPanel(new BorderLayout());
+        JPanel recFooter = new JPanel(new BorderLayout(0, 4));
         recFooter.setOpaque(false);
         JLabel hint = new JLabel(s.t("බිල්පත මුද්‍රණයට දෙවරක් ක්ලික් කරන්න", "Tip: Double-click any bill to preview or print"));
         hint.setFont(UiTheme.uiFont(Font.PLAIN, 12));
         hint.setForeground(UiTheme.muted(dark));
 
-        JPanel footBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        JPanel footBtns = new JPanel(new UiTheme.WrapLayout(FlowLayout.RIGHT, 8, 2));
         footBtns.setOpaque(false);
         JButton returnSelected = UiTheme.secondaryButton(s.returnItem(), dark);
         returnSelected.addActionListener(e -> {

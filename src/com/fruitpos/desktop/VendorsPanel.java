@@ -931,7 +931,7 @@ public final class VendorsPanel extends JPanel {
         root.add(top, BorderLayout.NORTH);
 
         // Table: col 0 = Include checkbox, col 1 = Item (Batch + Date), col 2 = Stock, col 3 = Price, col 4 = Comm, col 5 = Total
-        String[] itemCols = {"✓", "Item (Batch • Stock Date)", "Stock (Kg/Box)", "Stock Price (Rs.)", "Commission (Rs.)", "Line Total (Rs.)"};
+        String[] itemCols = {"Sel", "Item (Batch • Stock Date)", "Stock (Kg/Box)", "Stock Price (Rs.)", "Commission (Rs.)", "Line Total (Rs.)"};
         DefaultTableModel tm = new DefaultTableModel(itemCols, 0) {
             @Override public Class<?> getColumnClass(int col) {
                 return col == 0 ? Boolean.class : String.class;
